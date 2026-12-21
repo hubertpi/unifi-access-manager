@@ -1,3 +1,8 @@
+## 0.1.2
+
+- Add a standalone HTTPS landing page on port 8443. Employee data and operations remain locked on this port pending staff badge authentication.
+- Keep the existing Ingress interface and operator checks separate.
+
 ## 0.1.1
 
 - Show a copyable UKG number for four-byte NFC badges during enrollment, replacement and rehire.

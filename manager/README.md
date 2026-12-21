@@ -28,3 +28,9 @@ Settings → Badge layout accepts a JSON file under 600 KB containing a "logo" P
 ## UKG time clocks
 
 The scan dialog and success message show a copyable badge number calculated from the raw four-byte NFC UID as an unsigned little-endian integer. Verify this format on your clock. The app never sends data to UKG. Unsupported or unavailable UIDs show an unavailable message. The UniFi display ID and alias are never substituted. Credential lookup requires view:credential.
+
+## Standalone HTTPS
+
+Open https://YOUR-HA-IP:8443/ directly on the local network. No Home Assistant account is needed to load the standalone page. This release keeps the page locked while badge authentication is in development. No employee, reader or API data is served on this port. The existing Ingress interface is unchanged.
+
+A self-signed certificate is generated once in the app data directory. Verify its SHA-256 fingerprint against the app log before trusting it. This certificate is separate from the CloudKey certificate. Keep the port on your trusted network. The port can be changed or disabled in the app network settings.

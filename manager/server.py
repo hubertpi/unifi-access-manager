@@ -3,6 +3,9 @@ from pathlib import Path
 import json
 import re
 import threading
+import hashlib
+import ssl
+import subprocess
 from access import Manager, Problem
 
 ROOT = Path(__file__).parent
@@ -74,10 +77,57 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(status,out)
 
 
+# This listener never receives a Manager, the UniFi token or Ingress headers as authority.
+class Standalone(BaseHTTPRequestHandler):
+    timeout = 10
+    log_message = Handler.log_message
+    reply = Handler.reply
+
+    def do_GET(self):
+        if self.path.split('?')[0] not in ('/', '/index.html'):
+            return self.reply(403, {'error':'Workstation locked.'})
+        content = (ROOT/'standalone.html').read_text().replace('__VERSION__', VERSION)
+        self.reply(200, content.encode(), 'text/html')
+
+    def do_POST(self):
+        self.reply(403, {'error':'Workstation locked.'})
+
+
+class SecureServer(ThreadingHTTPServer):
+    def get_request(self):
+        sock, addr = super().get_request()
+        sock.settimeout(10)
+        return self.context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
+
+
+def standalone(folder, address=('0.0.0.0',8443)):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key, cert = folder/'server.key', folder/'server.crt'
+    if not (key.is_file() and cert.is_file()):
+        subprocess.run(['openssl','req','-x509','-newkey','rsa:3072','-nodes',
+                        '-keyout',str(key),'-out',str(cert),'-days','365',
+                        '-subj','/CN=UniFi Access Manager',
+                        '-addext','subjectAltName=DNS:homeassistant.local',
+                        '-addext','extendedKeyUsage=serverAuth'],
+                       check=True,stderr=subprocess.DEVNULL)
+        key.chmod(0o600)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert,key)
+    server = SecureServer(address,Standalone)
+    server.context = ctx
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    print('Standalone HTTPS certificate SHA-256',fingerprint)
+    return server
+
+
 def serve():
     manager=Manager(json.loads(Path('/data/options.json').read_text()))
     server=ThreadingHTTPServer(('0.0.0.0',8099),Handler)
     server.manager=manager
+    direct=standalone(Path('/data/standalone'))
+    threading.Thread(target=direct.serve_forever, daemon=True).start()
+    print('Standalone HTTPS ready on port 8443. Workstation locked.')
     def cleanup():
         while True:
             threading.Event().wait(5)
