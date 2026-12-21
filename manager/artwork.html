@@ -7,8 +7,14 @@ body{margin:0;padding:5vh 5vw;background:#f4f6fa;color:#18283f;font:16px/1.5 sys
 main{max-width:480px;margin:auto;padding:32px;border-radius:16px;background:white}
 h1{font-size:24px;margin:0}input{max-width:100%;font:inherit}#uploadStatus{color:#08766c}
 </style>
-<main><h1>Badge background</h1>
+<main><section id="employeeArt"><h1>Badge background</h1>
 <p>Choose the original CardExchange background PNG once for all workstations. Only the matching blank artwork is accepted.</p>
 <label>Badge background PNG <input type="file" id="artwork" accept=".png,image/png"></label>
 <p role="status" id="uploadStatus"></p>
-</main><script src="artwork.js"></script></html>
+</section>
+<section id="kitPanel">
+<h1>Zebra ZC100 setup</h1>
+<p>Install the private printer package once for this add-on. This does not print a card.</p>
+<label>Printer package ZIP <input type="file" id="kit" accept=".zip"></label>
+<p role="status" id="kitStatus"></p>
+</section></main><script src="artwork.js"></script></html>

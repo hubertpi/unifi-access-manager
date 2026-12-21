@@ -11,6 +11,7 @@ import hashlib
 import ssl
 import subprocess
 from access import Manager, Problem
+from printing import Printer, OPS, PACK
 
 ROOT = Path(__file__).parent
 VERSION = re.search(r'^version: "([0-9]+[.][0-9]+[.][0-9]+)"$', (ROOT/'config.yaml').read_text(), re.M)[1]
@@ -38,7 +39,10 @@ def install_artwork(raw):
 def employee_page(ingress=False):
     if ARTWORK.is_file():
         source = b'data:image/png;base64,'+base64.b64encode(ARTWORK.read_bytes())
-        return INDEX.replace(b'__BADGE_BACKGROUND__', source)
+        page=INDEX.replace(b'__BADGE_BACKGROUND__', source)
+        if ingress and not PACK.exists():
+            page=page.replace(b'<h2>Temporary badges</h2>',b'<h2>Temporary badges</h2><a href="artwork">Install ZC100 package</a>')
+        return page
     note = (b'<a href="artwork">Install the badge background</a>' if ingress else
             b'Background not installed. Open the app in Home Assistant to set it up.')
     return INDEX.replace(b'__BADGE_BACKGROUND__',b'').replace(
@@ -69,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
     def artwork_setup(self):
         # This isolated bootstrap page cannot request employee data or change access.
         return (self.client_address[0]=='172.30.32.2' and self.headers.get('X-Remote-User-Id')
-                and not ARTWORK.exists())
+                and (not ARTWORK.exists() or not PACK.exists()))
 
     def authorized(self):
         if self.client_address[0]!='172.30.32.2':
@@ -86,7 +90,12 @@ class Handler(BaseHTTPRequestHandler):
         if (self.artwork_setup() and (path in ('/artwork','/artwork.js') or
                 (path=='/' and self.headers['X-Remote-User-Id'] not in self.server.manager.cfg.get('operators',[])))):
             file,mime=('artwork.html','text/html') if path!='/artwork.js' else ('artwork.js','text/javascript')
-            return self.reply(200,(ROOT/file).read_bytes(),mime)
+            data=(ROOT/file).read_bytes()
+            if ARTWORK.exists():
+                data=data.replace(b'<section id="employeeArt">',b'<section id="employeeArt" hidden>')
+            if PACK.exists():
+                data=data.replace(b'<section id="kitPanel">',b'<section id="kitPanel" hidden>')
+            return self.reply(200,data,mime)
         if not self.authorized():
             return
         if path not in ('/','/app.js'):
@@ -95,11 +104,20 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,employee_page(ingress=True) if path=='/' else (ROOT/file).read_bytes(),mime)
 
     def dispatch(self, op, data):
-        if op not in ('setup','search','start','poll','cancel','commit','terminate'):
+        if op not in OPS and op not in ('setup','search','start','poll','cancel','commit','terminate'):
             raise Problem('Unknown action.')
         return self.server.manager.request(self.actor,op,data)
 
     def do_POST(self):
+        if self.path=='/kit' and self.artwork_setup():
+            size=self.headers.get('Content-Length','')
+            offset=self.headers.get('X-Offset','')
+            if (self.headers.get('X-Access-Manager')!='1' or self.headers.get_content_type()!='application/octet-stream'
+                    or not re.fullmatch('[0-9]{1,8}',offset) or not re.fullmatch('[0-9]{1,6}',size)
+                    or not 0<int(size)<=786432):
+                return self.reply(400,{})
+            ok=self.server.manager.printer.install_chunk(int(offset),self.rfile.read(int(size)))
+            return self.reply(200 if ok else 400,{})
         if self.path=='/artwork' and self.artwork_setup():
             size = self.headers.get('Content-Length','')
             if (self.headers.get('X-Access-Manager')!='1' or self.headers.get_content_type()!='image/png'
@@ -118,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413,{})
             payload=json.loads(self.rfile.read(size))
             op=payload.pop('op')
-            if op not in ('setup','search','start','poll','cancel','commit','terminate','issue','verify','pair','paired','signin','stop','check','logout','reader'):
+            if op not in OPS and op not in ('setup','search','start','poll','cancel','commit','terminate','issue','verify','pair','paired','signin','stop','check','logout','reader'):
                 raise Problem('Unknown action.')
             result=self.dispatch(op,payload)
             status,out=200,dict(data=result)
@@ -258,6 +276,7 @@ def standalone(folder, address=('0.0.0.0',8443)):
 
 def serve():
     manager=Manager(json.loads(Path('/data/options.json').read_text()))
+    manager.printer=Printer(manager,ARTWORK)
     server=ThreadingHTTPServer(('0.0.0.0',8099),Handler)
     server.manager=manager
     direct=standalone(Path('/data/standalone'))
@@ -270,6 +289,7 @@ def serve():
             threading.Event().wait(5)
             with manager.lock:
                 manager.expire()
+                manager.printer.expire()
                 direct.stations.expire()
     threading.Thread(target=cleanup,daemon=True).start()
     print('UniFi Access Manager', VERSION, 'ready on Ingress.')

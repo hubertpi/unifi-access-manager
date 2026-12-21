@@ -26,7 +26,7 @@ function showUKG(parent,{ukg:number,display}){
  }
  parent.append(line)
 }
-let nextUKG
+let nextUKG, nextPrint
 const paths = {home:'', signup:'#new-employee', people:'#badge-change', termination:'#termination', prefs:'#settings', rehire:'#employee-rehire'}
 const titles = {home:'Employee badges', signup:'New Employee', people:'Employee Badge Change', termination:'Employee Termination', prefs:'Settings', rehire:'Employee Rehire'}
 let view, setup, pref='', selected=null, job=null, saving=false, revision=0, debounce, nextMessage=''
@@ -50,10 +50,11 @@ function roleOptions(id){
 }
 function refresh(){
  const full=[$('first').value.trim(),$('last').value.trim()].join(' ').trim()
- for(const [id,label,size] of [['person',full||'First Last',17],['printed',$('number').value.trim(),12.2]]){
+ for(const [id,label,size] of [['person',full||'First Last',30],['printed',$('number').value.trim(),12.2]]){
   const t=$(id);t.textContent=label;t.setAttribute('font-size',size)
   const width=t.getComputedTextLength()
-  if(width>194)t.setAttribute('font-size',size*194/width)
+  const limit=id==='person'?190:194
+  if(width>limit)t.setAttribute('font-size',size*limit/width)
  }
  text('state',!setup?'Connecting to UniFi…':readonly()?'Read-only mode':available()?'Employee registration completes when a badge is assigned.':'Choose an online reader in Settings.')
  $('scan').disabled=!available()
@@ -110,6 +111,11 @@ function route(){
  say(nextMessage);nextMessage=''
  if(nextUKG!==undefined)showUKG($('notice'),nextUKG)
  nextUKG=undefined
+ if(nextPrint){
+  const {uid,kind}=nextPrint
+  $('notice').append(printButton(uid,'Print badge',kind))
+  nextPrint=undefined
+ }
  text('err','')
  search()
  refresh()
@@ -154,7 +160,12 @@ function search(){
     button.textContent=view==='rehire'?'Rehire':view==='termination'?'Review termination':'Replace badge'
     button.disabled=readonly()||(view==='people'&&!u.badges.length)
     button.onclick=()=>review(u)
-    box.append(title,line);row.append(box,button);$('list').append(row)
+    box.append(title,line)
+    const controls=document.createElement('div')
+    controls.className='row'
+    if(view==='people')controls.append(printButton(u.id,'Reprint badge'))
+    controls.append(button)
+    row.append(box,controls);$('list').append(row)
    }
   }catch(e){if(rev===revision)text('match',e.message)}
  },240)
@@ -187,7 +198,7 @@ $('nextRole').onchange=refresh
 $('closeChoice').onclick=()=>$('choose').close()
 $('keep').onclick=()=>$('confirmEnd').close()
 $('discard').onclick=()=>$('returning').close()
-$('replace').onclick=()=>start({...ref(),action:'replace',old:$('old').value},identify(selected)+' · Assign a new badge and permanently delete '+badgeLabel(selected,$('old').value)+'.','Replace badge')
+$('replace').onclick=()=>start({...ref(),action:'replace',old:$('old').value,kind:selected.kind},identify(selected)+' · Assign a new badge and permanently delete '+badgeLabel(selected,$('old').value)+'.','Replace badge')
 $('activate').onclick=()=>start({...ref(),action:'rehire',role:$('nextRole').value},identify(selected)+' · Replace existing roles with '+$('nextRole').selectedOptions[0].text+'.','Reactivate employee')
 function release(id){
  if(id)api('cancel',{job:id}).catch(()=>{})
@@ -202,7 +213,7 @@ $('tap').oncancel=e=>{e.preventDefault();if(!saving)stopScan()}
 $('confirmEnd').oncancel=e=>{if(saving)e.preventDefault()}
 async function start(fields,summary,label){
  if(!available()||job||saving)return
- const current=job={}
+ const current=job={kind:fields.kind}
  $('ukgScan').replaceChildren();text('task','Scan new badge');text('info',summary);text('commit',label)
  text('warning','');text('ready','Starting reader…')
  $('commit').disabled=true;$('tap').showModal()
@@ -232,7 +243,11 @@ async function save(op,fields){
  saving=true
  for(const id of ['commit','end','cancel','keep'])$(id).disabled=true
  text(op==='commit'?'ready':'impact','Saving in UniFi…')
- try{nextMessage=await api(op,fields);if(op==='commit')nextUKG=job.scan}
+ try{
+  const result=await api(op,{...fields,receipt:true})
+  nextMessage=result.message||result
+  if(op==='commit'){nextUKG=job.scan;nextPrint={uid:result.id,kind:job.kind}}
+ }
  catch(e){nextMessage=e.message+' Verify the record in UniFi before retrying.'}
  finally{
   job=null;saving=false
@@ -245,5 +260,100 @@ async function save(op,fields){
 }
 $('commit').onclick=()=>save('commit',{job:job.id})
 $('end').onclick=()=>save('terminate',{...ref(),confirm:true})
+
+let stockUser,ticketKind,proofKey,proofRevision=0,printing=false
+const ticket=$('ticket')
+function printButton(uid,label,kind='employee'){
+ const b=document.createElement('button')
+ b.type='button'; b.textContent=label
+ b.onclick=()=>openPrint(kind,uid)
+ return b
+}
+function resetProof(){
+ proofKey=null
+ stockUser=null
+ text('stockState','')
+ $('stockReplace').hidden=true
+ $('proofImage').hidden=true
+ $('proofImage').removeAttribute('src')
+ $('printOne').disabled=true
+ return ++proofRevision
+}
+async function openPrint(kind,uid){
+ if(printing)return say('A card is already printing.')
+ ticketKind=kind
+ const rev=resetProof(), employee=kind==='employee'
+ text('ticketTitle',employee?'Employee badge':kind==='visitor'?'Visitor badge':'Contractor badge')
+ $('stockLabel').hidden=employee
+ $('stock').replaceChildren(new Option('Select a badge',''))
+ $('stock').disabled=false
+ ticket.showModal()
+ if(employee)return previewPrint(uid)
+ text('printerState','Loading badge numbers…')
+ try{
+  const rows=await api('stock',{kind})
+  if(rev!==proofRevision)return
+  for(const row of rows)$('stock').add(new Option(row.code,row.id))
+  if(uid && rows.some(r=>r.id===uid)){
+   $('stock').value=uid
+   return previewPrint(uid)
+  }
+  text('printerState',rows.length?'Select a number to preview.':'No numbered badges found in this role.')
+ }catch(e){if(rev===proofRevision)text('printerState',e.message)}
+}
+async function previewPrint(id){
+ const rev=resetProof()
+ if(!id)return text('printerState','Select a number to preview.')
+ text('printerState','Preparing print preview…')
+ try{
+  if(ticketKind!=='employee'){
+   const u=await api('stockInfo',{kind:ticketKind,id})
+   if(rev!==proofRevision)return
+   stockUser=u
+   text('stockState',(u.active?'Active':'Inactive')+' · '+(u.badges.length?badgeList(u):'No assigned card')+
+    (!available()&&!readonly()?' · Choose an online desk reader in Settings.':''))
+   $('stockReplace').hidden=false
+   $('stockReplace').disabled=!available()||!u.badges.length
+  }
+  const result=await api('proof',{kind:ticketKind,id})
+  if(rev!==proofRevision)return
+  const image=$('proofImage')
+  image.src=result.image
+  await image.decode()
+  if(rev!==proofRevision)return
+  image.hidden=false
+  proofKey=result.key
+  text('printerState',result.issue||'Zebra ZC100 · One single-sided card')
+  $('printOne').disabled=!!result.issue
+ }catch(e){if(rev===proofRevision)text('printerState',e.message)}
+}
+$('contractorPrint').onclick=()=>openPrint('contractor')
+$('visitorPrint').onclick=()=>openPrint('visitor')
+$('stockReplace').onclick=()=>{
+ if(!stockUser||printing||!available())return
+ review(stockUser)
+}
+$('stock').onchange=()=>previewPrint($('stock').value)
+$('printClose').onclick=()=>ticket.close()
+ticket.onclose=()=>resetProof()
+$('printOne').onclick=async()=>{
+ if(printing||!proofKey)return
+ const key=proofKey
+ proofKey=null;printing=true
+ $('stockReplace').disabled=$('stock').disabled=$('printOne').disabled=true
+ const report=msg=>ticket.open?text('printerState',msg):say(msg)
+ report('Sending one card…')
+ try{
+  const result=await api('print',{key,confirm:true})
+  for(let i=0;i<65;i++){
+   await new Promise(resolve=>setTimeout(resolve,1800))
+   const status=await api('printStatus',{job:result.job})
+   report(status.message)
+   if(status.done)return
+  }
+  report('Status unknown. Check the printer before retrying.')
+ }catch(e){report(e.message+' Check the printer before retrying.')}
+ finally{printing=false;$('stock').disabled=false;$('stockReplace').disabled=!available()||!stockUser?.badges.length}
+}
 route()
 connect()

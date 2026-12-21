@@ -1,3 +1,10 @@
+## 0.2.0
+
+- Preview and confirm one Zebra ZC100 Ethernet print after registration, replacement or rehire. Reprint from employee search.
+- Add numbered Contractor and Visitor printing and replacement in Settings, preserving existing activation status.
+- Enlarge employee names with automatic fitting and position the ID using the CardExchange template.
+- Store the licensed printing package and temporary artwork privately in Home Assistant. Printing stays disabled until configured.
+
 ## 0.1.6
 
 - Use a static badge background across workstations with the employee name and optional number overlaid as you type.

@@ -261,6 +261,27 @@ class Manager:
         require(u and u['id']==uid, 'Employee not found.')
         return u
 
+    def stock(self,kind):
+        require(kind in ('contractor','visitor'),'Select Contractor or Visitor.')
+        ids = [g['id'] for g in self.api('user_groups') if g['name'].strip().lower()==kind]
+        require(len(ids)==1,'Check the corresponding UniFi role.')
+        rows = self.api('user_groups/'+segment(ids[0])+'/users') or []
+        result = []
+        for row in rows:
+            code = (row.get('last_name') or '').strip()
+            if re.fullmatch(r'#[0-9]{1,6}',code):
+                result.append(dict(id=row['id'],code=code))
+        require(len({r['code'] for r in result})==len(result),'Duplicate temporary badge numbers. Check UniFi.')
+        return sorted(result,key=lambda r:int(r['code'][1:]))
+
+    def temporary(self,kind,uid):
+        match = next((r for r in self.stock(kind) if r['id']==uid),None)
+        require(match,'Temporary badge changed. Select it again.')
+        u = self.get(uid)
+        require(u['status'] in (ACTIVE,INACTIVE) and (u.get('last_name') or '').strip()==match['code'],
+                'Temporary badge status or number changed. Select it again.')
+        return u
+
     def check(self, d):
         u = self.get(d['id'])
         expected = INACTIVE if d['action']=='rehire' else ACTIVE
@@ -324,7 +345,11 @@ class Manager:
                 elif name(u).casefold()==(d['first']+' '+d['last']).casefold():
                     raise Problem('Name already exists. Search for the employee or enter a unique number.')
             return
-        u = self.check(d)
+        if action=='replace' and 'kind' in d:
+            u=self.temporary(d['kind'],d['id'])
+            require(snapshot(u)==d['rev'],'Temporary badge changed. Select it again.')
+        else:
+            u=self.check(d)
         if action=='replace':
             require(d['old'] in cards(u), 'Select the badge to replace.')
         else:
@@ -412,6 +437,14 @@ class Manager:
             return self._request(actor,op,data)
 
     def _request(self, actor, op, d):
+        if op=='stock':
+            return self.stock(d['kind'])
+        if op=='stockInfo':
+            u=self.temporary(d['kind'],d['id'])
+            return dict(public_user(u,self.ukg),active=u['status']==ACTIVE,
+                        name=d['kind'].title()+' '+u['last_name'].strip(),num='',kind=d['kind'])
+        if op in ('proof','print','printStatus'):
+            return self.printer.request(actor,op,d)
         if op=='setup':
             return dict(readonly=self.cfg['read_only'],readers=self.readers(),roles=self.roles(),
                         site=self.cfg['host'])
@@ -420,8 +453,10 @@ class Manager:
             if not q:
                 return []
             status = INACTIVE if d.get('rehire') else ACTIVE
+            temporary = {uid for role,ids in getattr(self,'group_cache',{}).values()
+                         if role.strip().lower() in ('visitor','contractor') for uid in ids}
             return [public_user(u,self.ukg) for u in self.directory()
-                    if u.get('status')==status and (q in name(u).casefold() or q in number(u).casefold())][:30]
+                    if u['id'] not in temporary and u.get('status')==status and (q in name(u).casefold() or q in number(u).casefold())][:30]
         require(self.cfg.get('read_only',True) is False,'Read-only mode. Enable writes in app configuration.')
         self.expire()
         if op=='terminate':
@@ -466,7 +501,8 @@ class Manager:
         if details['action']=='new':
             details.pop('id',None)
         try:
-            return self.apply(details,j['token'])
+            message=self.apply(details,j['token'])
+            return dict(message=message,id=details['id']) if d.get('receipt') else message
         finally:
             self.sync_employee(details.get('id'),j)
             self.close(key)

@@ -1,0 +1,109 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from test_manager import Fake, Manager, INACTIVE, ACTIVE, Problem, NFC
+from printing import Printer, printer_ip
+
+
+class TemporaryCards(unittest.TestCase):
+    def setUp(self):
+        self.api = Fake()
+        self.m = Manager(dict(host='test',read_only=False,printer_ip='192.168.1.50'),self.api)
+        self.api.members['shop'].clear()
+        self.api.members['x'].add('1')
+        self.api.people['1'].update(last_name='#001',status=INACTIVE)
+        self.m.refresh_directory()
+        self.m.groups()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        path=Path(self.tmp.name)/'missing'
+        self.p=self.m.printer=Printer(self.m,path,path)
+        self.addCleanup(self.p.folder.cleanup)
+
+    def api_call(self,op,**data):
+        return self.m.request('test',op,data)
+
+    def scan(self,kind='contractor'):
+        info=self.api_call('stockInfo',kind=kind,id='1')
+        self.assertNotIn('private',str(info))
+        key=self.api_call('start',id='1',rev=info['rev'],kind=kind,old='A',action='replace',reader='desk')
+        self.api_call('poll',job=key)
+        return key
+
+    def test_inactive_replacement(self):
+        self.assertEqual(self.api_call('stock',kind='contractor'),[dict(id='1',code='#001')])
+        self.assertEqual(self.api_call('search',query='#001',rehire=True),[])
+        result=self.api_call('commit',job=self.scan(),receipt=True)
+        self.assertEqual(result['id'],'1')
+        self.assertEqual(self.api.people['1']['status'],INACTIVE)
+        self.assertEqual(self.api.inventory,{'private-1'})
+        self.assertEqual(self.p.label('contractor','1'),('CONTRACTOR','#001'))
+        self.assertEqual(self.api.members['x'],{'1'})
+
+    def test_active_visitor(self):
+        self.api.members['x'].clear()
+        self.api.members['visitor'].add('1')
+        self.api.people['1']['status']=ACTIVE
+        self.api_call('commit',job=self.scan('visitor'))
+        self.assertEqual(self.api.people['1']['status'],ACTIVE)
+        self.assertEqual(self.api.inventory,{'private-1'})
+
+    def test_role_changed(self):
+        key=self.scan()
+        self.api.members['x'].clear()
+        self.assertRaises(Problem,self.api_call,'commit',job=key)
+        self.assertIn('private-A',self.api.inventory)
+
+    def test_cancel(self):
+        self.api_call('cancel',job=self.scan())
+        self.assertEqual(self.api.people['1']['nfc_cards'][0]['id'],'A')
+
+    def test_assignment_failed(self):
+        key=self.scan()
+        self.api.fail=('PUT','users/1/nfc_cards')
+        self.assertRaises(Problem,self.api_call,'commit',job=key)
+        self.assertIn('private-A',self.api.inventory)
+        self.assertEqual(self.api.people['1']['nfc_cards'][0]['id'],'A')
+
+    def test_readonly_and_unknown(self):
+        self.m.cfg['read_only']=True
+        self.assertRaises(Problem,self.scan)
+        self.assertRaises(Problem,self.api_call,'stock',kind='shop')
+        self.assertRaises(Problem,self.api_call,'print',key='x',confirm=True)
+        self.assertFalse(self.p.jobs)
+        self.assertIsNone(printer_ip(''))
+        self.assertIsNone(printer_ip('127.0.0.1'))
+
+    def proof(self):
+        self.p.package_error=''
+        with patch.object(self.p,'render',return_value=b'image'):
+            return self.api_call('proof',kind='contractor',id='1')['key']
+
+    def test_print_authority(self):
+        key=self.proof()
+        self.assertRaises(Problem,self.m.request,'other','print',dict(key=key,confirm=True))
+        self.assertRaises(Problem,self.api_call,'print',key=key)
+        self.api.people['1']['last_name']='#002'
+        self.assertRaises(Problem,self.api_call,'print',key=key,confirm=True)
+        self.assertFalse(self.p.jobs)
+
+    def test_one_card(self):
+        key=self.proof()
+        with patch('printing.threading.Thread') as thread:
+            job=self.api_call('print',key=key,confirm=True)['job']
+            thread.return_value.start.assert_called_once()
+        self.assertRaises(Problem,self.m.request,'other','printStatus',dict(job=job))
+        with patch('printing.subprocess.run') as run:
+            run.return_value.stdout=b'SENDING\nACCEPTED 1\nPRINTED\n'
+            self.p.send(job,b'image')
+        self.assertEqual(self.api_call('printStatus',job=job)['message'],'Badge printed.')
+        self.assertRaises(Problem,self.api_call,'print',key=key,confirm=True)
+
+    def test_failed_scan(self):
+        info=self.api_call('stockInfo',kind='contractor',id='1')
+        key=self.api_call('start',id='1',rev=info['rev'],kind='contractor',old='A',action='replace',reader='desk')
+        self.api.fail=('GET',NFC+'sessions/sid1')
+        self.assertRaises(Problem,self.api_call,'poll',job=key)
+        self.assertRaises(Problem,self.api_call,'commit',job=key)
+        self.assertEqual(self.api.inventory,{'private-A'})

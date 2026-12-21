@@ -20,3 +20,6 @@ configuration:
   read_only:
     name: Read-only mode
     description: Prevents enrollment, badge changes, termination and reactivation.
+  printer_ip:
+    name: Zebra ZC100 IP address
+    description: Private IPv4 address for Ethernet printing on TCP 9100. Leave blank to disable printing.
