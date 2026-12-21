@@ -14,8 +14,8 @@ from pathlib import Path
 from access import ACTIVE, Problem, name, number, require
 
 ROOT = Path(__file__).parent
-PACK = Path('/data/zc100-private.zip')
-PACK_SHA = '48554fa9b6ae07f9f2fa533727d6bce66d9ba917cd16cb8af0e3be1a45970688'
+PACK = Path('/data/badge-artwork.zip')
+PACK_SHA = 'c7034acf5244212b75dda576b444f66aec163a97974f42e94d9b2e3b31c9c156'
 JAVA = ['java','-Xmx192m','-Djava.awt.headless=true']
 TEMP = ('contractor','visitor')
 OPS = ('stock','stockInfo','proof','print','printStatus')
@@ -23,13 +23,9 @@ OPS = ('stock','stockInfo','proof','print','printStatus')
 
 def load_pack(path, dest):
     raw = path.read_bytes()
-    require(hashlib.sha256(raw).hexdigest()==PACK_SHA,'Incorrect private printer package.')
+    require(hashlib.sha256(raw).hexdigest()==PACK_SHA,'Incorrect badge artwork.')
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         archive.extractall(dest)
-    libs = ':'.join(str(jar) for jar in sorted(dest.glob('*.jar')))
-    subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-proc:none','-cp',libs,
-                    '-d',str(dest),str(ROOT/'Zebra.java')],
-                   check=True,timeout=60,capture_output=True)
 
 
 def printer_ip(value):
@@ -50,14 +46,14 @@ class Printer:
         self.upload = bytearray()
         self.folder = tempfile.TemporaryDirectory(prefix='zc100-')
         self.assets = Path(self.folder.name)
-        self.package_error = 'Install the private ZC100 package through Home Assistant.'
+        self.package_error = 'Install the temporary badge artwork through Home Assistant.'
         if pack.is_file():
             try:
                 load_pack(pack,self.assets)
                 self.package_error = ''
             except Exception as exc:
-                print('Printer package unavailable.',type(exc).__name__,flush=True)
-                self.package_error = 'Check the private ZC100 package and restart.'
+                print('Artwork unavailable.',type(exc).__name__,flush=True)
+                self.package_error = 'Check the temporary badge artwork and restart.'
         self.proofs = {}
         self.jobs = {}
         self.lock = threading.Lock()
@@ -70,10 +66,10 @@ class Printer:
                 return False
             if offset==0:
                 self.upload.clear()
-            if offset!=len(self.upload) or offset+len(raw)>14210928:
+            if offset!=len(self.upload) or offset+len(raw)>105755:
                 return False
             self.upload.extend(raw)
-            if len(self.upload)<14210928:
+            if len(self.upload)<105755:
                 return True
             try:
                 if hashlib.sha256(self.upload).hexdigest()!=PACK_SHA:
@@ -84,10 +80,10 @@ class Printer:
                     load_pack(Path(tmp.name),self.assets)
                     PACK.hardlink_to(tmp.name)
                 self.package_error=''
-                print('ZC100 printer package ready.',flush=True)
+                print('Temporary artwork ready.',flush=True)
                 return True
             except Exception as exc:
-                print('Printer installation failed.',type(exc).__name__,flush=True)
+                print('Artwork installation failed.',type(exc).__name__,flush=True)
                 return False
             finally:
                 self.upload.clear()
@@ -95,7 +91,7 @@ class Printer:
     def issue(self):
         if self.m.cfg.get('read_only',True):
             return 'Read-only mode. Printing disabled.'
-        return self.package_error or ('' if self.ip else 'Set the ZC100 LAN IP in Home Assistant and restart.')
+        return ('' if self.ip else 'Set the ZC100 LAN IP in Home Assistant and restart.')
 
     def label(self,kind,uid):
         if kind in TEMP:
@@ -163,7 +159,7 @@ class Printer:
     def send(self,key,png):
         message='Print status unknown. Check the printer before retrying.'
         try:
-            proc = subprocess.run(JAVA+['-cp',str(self.assets)+':'+str(self.assets/'*'),'Zebra',self.ip],
+            proc = subprocess.run(JAVA+['-cp',str(ROOT)+':'+str(ROOT/'lib'/'*'),'Zebra',self.ip],
                                   input=png,capture_output=True,timeout=105)
             lines=proc.stdout.decode(errors='replace').splitlines()
             if 'PRINTED' in lines:

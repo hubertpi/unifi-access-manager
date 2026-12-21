@@ -21,14 +21,14 @@ pack.onchange=async()=>{
  const status=document.getElementById('kitStatus')
  pack.disabled=true
  try{
-  if(file.size!==14210928)throw Error('Choose the matching zc100-private.zip.')
+  if(file.size!==105755)throw Error('Choose the matching badge-artwork.zip.')
   const chunk=768*1024
   for(let offset=0;offset<file.size;offset+=chunk){
-   status.textContent=offset+chunk>=file.size?'Checking printer components…':'Installing… '+Math.floor(100*offset/file.size)+'%'
+   status.textContent=offset+chunk>=file.size?'Checking artwork…':'Installing… '+Math.floor(100*offset/file.size)+'%'
    const res=await fetch('kit',{method:'POST',headers:{'X-Access-Manager':'1','X-Offset':String(offset),'Content-Type':'application/octet-stream'},body:file.slice(offset,offset+chunk)})
    if(!res.ok)throw Error('Installation failed. Check the original ZIP and retry.')
   }
-  status.textContent='ZC100 components and temporary badge designs installed. No card was printed.'
+  status.textContent='Contractor and visitor badge designs installed. No card was printed.'
   pack.hidden=true
  }catch(e){status.textContent=e.message;pack.disabled=false;pack.value=''}
 }

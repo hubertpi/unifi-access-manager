@@ -41,7 +41,7 @@ def employee_page(ingress=False):
         source = b'data:image/png;base64,'+base64.b64encode(ARTWORK.read_bytes())
         page=INDEX.replace(b'__BADGE_BACKGROUND__', source)
         if ingress and not PACK.exists():
-            page=page.replace(b'<h2>Temporary badges</h2>',b'<h2>Temporary badges</h2><a href="artwork">Install ZC100 package</a>')
+            page=page.replace(b'<h2>Temporary badges</h2>',b'<h2>Temporary badges</h2><a href="artwork">Install badge artwork</a>')
         return page
     note = (b'<a href="artwork">Install the badge background</a>' if ingress else
             b'Background not installed. Open the app in Home Assistant to set it up.')

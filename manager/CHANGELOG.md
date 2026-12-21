@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Include Zebra printing in the add-on build. Employee printing needs only the existing background and printer configuration. The optional temporary badge upload contains only artwork and fonts with their license.
+
 ## 0.2.0
 
 - Preview and confirm one Zebra ZC100 Ethernet print after registration, replacement or rehire. Reprint from employee search.
