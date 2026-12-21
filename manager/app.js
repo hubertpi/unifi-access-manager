@@ -2,10 +2,13 @@
 const $ = id => document.getElementById(id)
 const text = (id,value) => { $(id).textContent = value }
 const say = value => text('notice',value)
-function showUKG(parent,number){
+const fallback=id=>id?'UniFi ID '+id+' (do not use for UKG)':'UKG number unavailable. Verify at the clock.'
+const badgeLabel=(u,id)=>u.ukg?.[id]?'UKG '+u.ukg[id]:fallback(id)
+const badgeList=u=>u.badges.map(id=>badgeLabel(u,id)).join(', ')
+function showUKG(parent,{ukg:number,display}){
  const line=document.createElement('div')
  line.className='ukg'
- if(!number)line.textContent='UKG number unavailable. Verify at the clock.'
+ if(!number)line.textContent=fallback(display)
  else{
   const value=document.createElement('strong'),copy=document.createElement('button')
   value.textContent=number
@@ -147,7 +150,7 @@ function search(){
    for(const u of results){
     const row=document.createElement('article'),box=document.createElement('div'),title=document.createElement('strong'),line=document.createElement('p'),button=document.createElement('button')
     row.className='row';title.textContent=identify(u)
-    line.textContent=(view==='rehire'?'Inactive · ':'')+(u.badges.length?'Badge '+u.badges.join(', '):'No badge')
+    line.textContent=(view==='rehire'?'Inactive · ':'')+(u.badges.length?badgeList(u):'No badge')
     button.textContent=view==='rehire'?'Rehire':view==='termination'?'Review termination':'Replace badge'
     button.disabled=readonly()||(view==='people'&&!u.badges.length)
     button.onclick=()=>review(u)
@@ -161,7 +164,7 @@ function review(u){
  selected=u
  if(view==='termination'){
   text('who',identify(u))
-  text('impact','Deactivate this employee and keep the record.'+(u.badges.length?' Unassign and permanently delete these badges: '+u.badges.join(', ')+'.':' No NFC badges are assigned.'))
+  text('impact','Deactivate this employee and keep the record.'+(u.badges.length?' Unassign and permanently delete these badges: '+badgeList(u)+'.':' No NFC badges are assigned.'))
   $('confirmEnd').showModal()
  }else if(!available())say('Select an online reader in Settings.')
  else if(view==='rehire'){
@@ -172,7 +175,7 @@ function review(u){
   refresh();$('returning').showModal()
  }else{
   text('employee',identify(u))
-  $('old').replaceChildren(...u.badges.map(b=>new Option(b,b)))
+  $('old').replaceChildren(...u.badges.map(b=>new Option(badgeLabel(u,b),b)))
   if(u.badges.length>1)$('old').selectedIndex=-1
   $('replace').disabled=!$('old').value
   $('choose').showModal()
@@ -184,7 +187,7 @@ $('nextRole').onchange=refresh
 $('closeChoice').onclick=()=>$('choose').close()
 $('keep').onclick=()=>$('confirmEnd').close()
 $('discard').onclick=()=>$('returning').close()
-$('replace').onclick=()=>start({...ref(),action:'replace',old:$('old').value},identify(selected)+' · Assign a new badge and permanently delete '+$('old').value+'.','Replace badge')
+$('replace').onclick=()=>start({...ref(),action:'replace',old:$('old').value},identify(selected)+' · Assign a new badge and permanently delete '+badgeLabel(selected,$('old').value)+'.','Replace badge')
 $('activate').onclick=()=>start({...ref(),action:'rehire',role:$('nextRole').value},identify(selected)+' · Replace existing roles with '+$('nextRole').selectedOptions[0].text+'.','Reactivate employee')
 function release(id){
  if(id)api('cancel',{job:id}).catch(()=>{})
@@ -213,9 +216,9 @@ async function start(fields,summary,label){
    const display=await api('poll',{job:current.id})
    if(job!==current)return
    if(display){
-    current.ukg=display.ukg
-    text('ready',(display.display?'UniFi badge '+display.display:'Badge')+' scanned. Confirm within 90 seconds.')
-    showUKG($('ukgScan'),current.ukg)
+    current.scan=display
+    text('ready','Badge scanned. Confirm within 90 seconds.')
+    showUKG($('ukgScan'),display)
     $('commit').disabled=false
     return
    }
@@ -229,7 +232,7 @@ async function save(op,fields){
  saving=true
  for(const id of ['commit','end','cancel','keep'])$(id).disabled=true
  text(op==='commit'?'ready':'impact','Saving in UniFi…')
- try{nextMessage=await api(op,fields);if(op==='commit')nextUKG=job.ukg}
+ try{nextMessage=await api(op,fields);if(op==='commit')nextUKG=job.scan}
  catch(e){nextMessage=e.message+' Verify the record in UniFi before retrying.'}
  finally{
   job=null;saving=false

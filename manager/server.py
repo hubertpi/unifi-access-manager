@@ -214,6 +214,7 @@ def serve():
     server.manager=manager
     direct=standalone(Path('/data/standalone'))
     direct.stations=Stations(manager,Path('/data/standalone'))
+    threading.Thread(target=manager.directory_worker,daemon=True).start()
     threading.Thread(target=direct.serve_forever, daemon=True).start()
     print('Standalone HTTPS ready on port 8443. Workstation locked.')
     def cleanup():

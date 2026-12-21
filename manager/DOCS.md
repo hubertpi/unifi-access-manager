@@ -11,6 +11,8 @@
 
 ## Operation
 
+The employee directory loads into memory at startup. Searches use the last complete copy while it refreshes every five minutes. WebUI changes refresh the affected employee immediately. A failed directory refresh retries after 30 seconds. Access Manager authorization and checks before writes still use live UniFi data.
+
 - Signup waits for a scan and final confirmation before creating an employee. Cancel returns to the draft. No employee is created on timeout or cancellation. A scanned card may remain in UniFi inventory. Existing cards are never forcibly transferred.
 - Badge change verifies the new assignment before unassigning and deleting the selected old card. Other cards remain assigned.
 - Termination keeps the employee record, deactivates it and removes all listed NFC cards. Check any remaining PINs and other non-card credentials in UniFi before rehiring.
@@ -27,7 +29,7 @@ Settings → Badge layout accepts a JSON file under 600 KB containing a "logo" P
 
 ## UKG time clocks
 
-The scan dialog and success message show a copyable badge number calculated from the raw four-byte NFC UID as an unsigned little-endian integer. Verify this format on your clock. The app never sends data to UKG. Unsupported or unavailable UIDs show an unavailable message. The UniFi display ID and alias are never substituted. Credential lookup requires view:credential.
+Search and badge selection show the UKG number when available. During background lookups or for unsupported cards, the fallback UniFi ID is labeled “do not use for UKG.” The scan dialog and success message show a copyable badge number calculated from the raw four-byte NFC UID as an unsigned little-endian integer. Verify this format on your clock. The app never sends data to UKG. Unsupported or unavailable UIDs show an unavailable message. The UniFi display ID and alias are never substituted. Credential lookup requires view:credential.
 
 ## Standalone HTTPS
 

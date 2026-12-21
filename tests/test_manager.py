@@ -1,3 +1,7 @@
+import copy
+import threading
+import time
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import unittest
@@ -49,7 +53,7 @@ class Fake:
                 group.add(body[0])
             return
         if path.startswith('users?'):
-            return dict(data=list(self.people.values()),pagination={'total':len(self.people)})
+            return dict(data=copy.deepcopy(list(self.people.values())),pagination={'total':len(self.people)})
         if path=='users' and method=='POST':
             return self.add(body['first_name'],body['last_name'],body.get('employee_number',''))
         if parts[0]=='users':
@@ -92,6 +96,7 @@ class Flows(unittest.TestCase):
     def setUp(self):
         self.fake=Fake()
         self.m=Manager({'host':'test','read_only':False},self.fake)
+        self.m.refresh_directory()
         self.new=dict(first='Jess',last='Test',num='',action='new',role='shop')
     def runop(self,op,**d):
         return self.m.request('one',op,d)
@@ -104,6 +109,69 @@ class Flows(unittest.TestCase):
         return job
     def commit(self,d):
         return self.runop('commit',job=self.stage(d))
+    def test_background_search(self):
+        started, release = threading.Event(), threading.Event()
+        original = self.m.fetch_directory
+        def slow_fetch():
+            rows = original()
+            started.set()
+            release.wait(3)
+            return rows
+        with patch.object(self.m,'fetch_directory',slow_fetch):
+            worker = threading.Thread(target=self.m.refresh_directory)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(1))
+                self.assertTrue(self.runop('search',query='Morgan'))
+                self.runop('terminate',**self.ref(),confirm=True)
+                self.assertFalse(release.is_set())
+                self.assertTrue(worker.is_alive())
+            finally:
+                release.set()
+                worker.join(4)
+        self.assertFalse(self.runop('search',query='Morgan'))
+        self.assertTrue(self.runop('search',query='Morgan',rehire=True))
+
+    def test_preserve_directory(self):
+        self.fake.fail=('GET','users?page_num=1&page_size=50')
+        self.assertRaises(Problem,self.m.refresh_directory)
+        self.fake.log.clear()
+        with patch('access.time.monotonic',return_value=10**10):
+            self.assertTrue(self.runop('search',query='Morgan'))
+        self.assertEqual(self.fake.log,[])
+
+    def test_worker_schedule(self):
+        class Stop(Exception):
+            pass
+        self.fake.add('External','Change')
+        with patch.object(self.m.refresh_needed,'wait',side_effect=Stop) as wait:
+            self.assertRaises(Stop,self.m.directory_worker)
+            self.assertAlmostEqual(wait.call_args.args[0],300,delta=1)
+        self.assertTrue(self.runop('search',query='External'))
+
+    def test_number_cache(self):
+        self.assertIsNone(self.runop('search',query='Morgan')[0]['ukg']['A'])
+        self.m.fill_numbers(time.monotonic()+30)
+        self.fake.log.clear()
+        row=self.runop('search',query='Morgan')[0]
+        self.assertEqual(row['ukg']['A'],'67305985')
+        self.assertNotIn('private',str(row))
+        self.assertEqual(self.fake.log,[])
+        self.m.refresh_directory()
+        self.m.fill_numbers(time.monotonic()+30)
+        self.assertFalse(any('tokens/' in url for _,url in self.fake.log))
+
+    def test_immediate_edits(self):
+        self.commit(self.new)
+        self.assertEqual(self.runop('search',query='Jess')[0]['ukg'],{'1':'67305985'})
+        self.fake.log.clear()
+        self.commit(dict(self.ref(),action='replace',old='A'))
+        self.assertEqual(self.runop('search',query='Morgan')[0]['ukg'],{'2':'67305985'})
+        self.commit(dict(self.ref('2'),action='rehire',role='hr'))
+        self.assertTrue(self.runop('search',query='Jamie'))
+        self.assertFalse(self.runop('search',query='Jamie',rehire=True))
+        self.assertFalse(any(url.startswith('users?') for _,url in self.fake.log))
+
     def test_clock_format(self):
         self.assertEqual(ukg_number('FFFFFFFF'),'4294967295')
         self.assertEqual(ukg_number('01-00-00-00'),'1')

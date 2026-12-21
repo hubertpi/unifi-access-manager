@@ -104,8 +104,10 @@ def snapshot(u):
     return hashlib.sha256(json.dumps(state).encode()).hexdigest()
 
 
-def public_user(u):
-    return dict(id=u['id'], name=name(u), num=number(u), badges=list(cards(u)), rev=snapshot(u))
+def public_user(u, numbers=None):
+    badges = cards(u)
+    return dict(id=u['id'], name=name(u), num=number(u), badges=list(badges), rev=snapshot(u),
+                ukg={k:(numbers or {}).get(token) for k,token in badges.items()})
 
 
 class Manager:
@@ -114,7 +116,10 @@ class Manager:
         self.api = (client or Controller(config)).call
         self.sessions = {}
         self.lock = threading.RLock()
-        self.directory_until = 0
+        self.people = None
+        self.ukg = {}
+        self.directory_version = 0
+        self.refresh_needed = threading.Event()
         self.group_until = 0
 
     def readers(self):
@@ -150,27 +155,106 @@ class Manager:
         return sorted(rows, key=lambda x:(x['name'].casefold()=='corporate (off site)',
                                            -x['count'], x['name'].casefold()))
 
+    def fetch_directory(self):
+        rows = {}
+        for page in range(1, 501):
+            result = self.api(f'users?page_num={page}&page_size=50', envelope=True)
+            batch = result['data']
+            require(isinstance(batch,list), 'Incomplete UniFi employee list.')
+            info = result.get('pagination') or {}
+            before = len(rows)
+            for u in batch:
+                rows[u['id']] = u
+            total = info.get('total')
+            if total is not None and len(rows) >= int(total):
+                break
+            if total is None and len(batch) < 50:
+                break
+            require(len(rows)>before, 'Incomplete UniFi employee list.')
+        else:
+            raise Problem('Too many pages of employees.')
+        return rows
+
+    def refresh_directory(self):
+        # Do network I/O outside the request lock. A concurrent write wins.
+        with self.lock:
+            version = self.directory_version
+        rows = self.fetch_directory()
+        tokens = {c['token']:c.get('nfc_id') for u in rows.values()
+                  for c in u.get('nfc_cards') or [] if c.get('token')}
+        with self.lock:
+            if version != self.directory_version:
+                return False
+            initial = self.people is None
+            self.people = rows
+            self.ukg = {t:n for t,n in self.ukg.items() if t in tokens}
+            for token,uid in tokens.items():
+                if uid:
+                    self.ukg[token] = ukg_number(uid)
+        if initial:
+            print('Employee directory ready. Background refresh every 5 minutes.',flush=True)
+        return True
+
+    def fill_numbers(self, deadline):
+        # Some controller versions only return nfc_id on an individual card.
+        with self.lock:
+            version = self.directory_version
+            missing = {c['token'] for u in self.directory() for c in u.get('nfc_cards') or []
+                       if c.get('token') and c['token'] not in self.ukg}
+        for token in missing:
+            if time.monotonic() >= deadline or self.refresh_needed.is_set():
+                break
+            try:
+                detail = self.api(NFC+'tokens/'+segment(token)) or {}
+            except Problem:
+                continue
+            with self.lock:
+                if self.directory_version != version:
+                    break
+                if detail.get('token',token)==token and detail.get('nfc_id'):
+                    self.ukg[token] = ukg_number(detail['nfc_id'])
+
+    def directory_worker(self):
+        while True:
+            self.refresh_needed.clear()
+            started = time.monotonic()
+            try:
+                if not self.refresh_directory():
+                    continue
+                self.fill_numbers(started+295)
+                delay = max(1, 300 - (time.monotonic() - started))
+            except Exception as exc:
+                print('Employee directory refresh failed. Retrying in 30 seconds.',type(exc).__name__,flush=True)
+                delay = 30
+            self.refresh_needed.wait(delay)
+
     def directory(self, fresh=False):
-        if fresh or self.directory_until <= time.monotonic():
-            rows = {}
-            for page in range(1, 501):
-                result = self.api(f'users?page_num={page}&page_size=50', envelope=True)
-                batch = result['data'] or []
-                info = result.get('pagination') or {}
-                before = len(rows)
-                for u in batch:
-                    rows[u['id']] = u
-                total = info.get('total')
-                if total is not None and len(rows) >= int(total):
-                    break
-                if total is None and len(batch) < 50:
-                    break
-                require(len(rows)>before, 'Incomplete UniFi employee list.')
-            else:
-                raise Problem('Too many pages of employees.')
-            self.people = list(rows.values())
-            self.directory_until = time.monotonic()+12
-        return self.people
+        # Signup still checks for duplicates against UniFi before writing.
+        if fresh:
+            return self.fetch_directory().values()
+        require(self.people is not None,'Employee directory is loading. Try again shortly.')
+        return self.people.values()
+
+    def sync_employee(self, uid, scan=None):
+        # Called under the request lock, including after partial writes.
+        self.group_until = 0
+        self.directory_version += 1
+        if self.people is None or not uid:
+            self.refresh_needed.set()
+            return
+        try:
+            person = self.get(uid)
+            self.people[uid] = person
+            for card in person.get('nfc_cards') or []:
+                if card.get('nfc_id'):
+                    self.ukg[card['token']] = ukg_number(card['nfc_id'])
+                elif scan and scan.get('ukg') and scan['token']==card.get('token'):
+                    self.ukg[scan['token']] = scan['ukg']
+        except Exception:
+            # Never leave a stale badge or active status visible after a write.
+            self.people.pop(uid,None)
+            self.refresh_needed.set()
+            print('Employee update unconfirmed. Refreshing directory.',flush=True)
 
     def get(self, uid):
         u = self.api('users/'+segment(uid))
@@ -256,6 +340,7 @@ class Manager:
                 body['employee_number'] = d['num']
             created = self.api('users','POST',body)
             uid = created['id']
+            d['id'] = uid
             try:
                 self.assign(uid,token)
                 self.set_role(uid,d['role'])
@@ -267,6 +352,7 @@ class Manager:
                     if token in current.values():
                         self.detach(uid,token)
                     self.api('users/'+segment(uid),'DELETE')
+                    d.pop('id',None)
                 except Problem:
                     raise Problem('Setup incomplete. Check new employee and badge in UniFi immediately.') from None
                 raise Problem('Employee rolled back. Check unassigned card inventory. '+str(e)) from None
@@ -334,7 +420,7 @@ class Manager:
             if not q:
                 return []
             status = INACTIVE if d.get('rehire') else ACTIVE
-            return [public_user(u) for u in self.directory()
+            return [public_user(u,self.ukg) for u in self.directory()
                     if u.get('status')==status and (q in name(u).casefold() or q in number(u).casefold())][:30]
         require(self.cfg.get('read_only',True) is False,'Read-only mode. Enable writes in app configuration.')
         self.expire()
@@ -342,7 +428,7 @@ class Manager:
             try:
                 return self.terminate(dict(d,action='terminate'))
             finally:
-                self.directory_until=self.group_until=0
+                self.sync_employee(d.get('id'))
         if op=='start':
             self.validate(d)
             reader=d['reader']
@@ -376,8 +462,11 @@ class Manager:
                          until=time.monotonic()+90)
             return dict(display=j['display'], ukg=j['ukg'])
         require(op=='commit' and j.get('token'),'Scan a badge first.')
+        details = j['data']
+        if details['action']=='new':
+            details.pop('id',None)
         try:
-            return self.apply(j['data'],j['token'])
+            return self.apply(details,j['token'])
         finally:
-            self.directory_until=self.group_until=0
+            self.sync_employee(details.get('id'),j)
             self.close(key)

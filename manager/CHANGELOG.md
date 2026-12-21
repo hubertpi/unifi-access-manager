@@ -1,3 +1,9 @@
+## 0.1.5
+
+- Prefer UKG badge numbers in employee searches and badge dialogs. Mark fallback UniFi IDs as unsuitable for UKG.
+- Load employees at startup and refresh in the background every five minutes.
+- Update affected search results immediately after WebUI changes. Keep the last complete directory if a refresh fails.
+
 ## 0.1.4
 
 - Show a larger badge sign-in prompt and a spinner while waiting for a scan.
