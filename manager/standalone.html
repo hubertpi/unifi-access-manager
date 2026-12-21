@@ -10,11 +10,18 @@ small{color:#b6cede;font-weight:500;font-size:13px;margin-left:auto}
 main{margin:clamp(42px,12vh,140px) auto;width:min(92%,460px);text-align:center;background:white;border:1px solid #dde3eb;border-radius:18px;padding:40px 30px;box-shadow:0 5px 16px #142a4909}
 main svg{background:#e1f7f2;padding:16px;border-radius:20px}h1{font-size:25px;letter-spacing:-.6px;margin:15px 0 8px}p{margin:0 auto;color:#52627a;max-width:310px}
 button,input,select{font:inherit;padding:12px 16px;border:1px solid #bccbd9;border-radius:9px;margin-top:16px;width:100%}button{background:#08766c;color:white;cursor:pointer;font-weight:600}button:disabled{opacity:.55}#message{margin-top:14px;color:#973425}
+.scanning svg{display:none}
+.scanning::before{content:"";display:block;margin:6px auto 22px;width:58px;height:58px;border:6px solid #d7efeb;border-top-color:#08766c;border-radius:50%;animation:spin .9s linear infinite}
+.scanning h1{font-size:clamp(28px,6vw,34px);line-height:1.2}
+.scanning #hint{font-size:20px;line-height:1.4;color:#344961}
+.scanning #action{margin-top:24px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.scanning::before{animation:none}}
 </style>
 <header><nav><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="#67e0cd" stroke-width="2.5"><rect x="3" y="6" width="24" height="25" rx="5"/><path d="M11 2h8v8h-8Z" fill="#102138"/><circle cx="15" cy="18" r="3"/><path d="M9 27q6-9 12 0"/></svg>UniFi Access Manager<small>v__VERSION__</small></nav></header>
-<main>
+<main id="panel">
 <svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke="#08766c" stroke-width="3.5" stroke-linecap="round"><rect x="8" y="20" width="32" height="23" rx="5"/><path d="M14 19v-5a10 10 0 0 1 20 0v5M24 30v5"/><circle cx="24" cy="29" r="2"/></svg>
-<h1>Workstation locked</h1>
+<h1 id="title" aria-live="polite">Workstation locked</h1>
 <p id="hint">Checking workstation…</p>
 <input id="code" hidden inputmode="numeric" maxlength="5" pattern="[0-9]{5}" placeholder="5-digit setup code" aria-label="One-time setup code" autocomplete="off">
 <select id="reader" aria-label="Desk reader" hidden></select>

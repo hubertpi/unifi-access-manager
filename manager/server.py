@@ -150,6 +150,10 @@ class Standalone(Handler):
             if op=='stop':
                 if data.get('key') and s.pending.get(device)==data['key']:
                     s.cancel(device)
+                # A check may have created a login just before Cancel arrived.
+                for sid,user in list(s.users.items()):
+                    if user['device']==device and user['scan']==data.get('key'):
+                        s.revoke(sid)
                 return True
             if op=='check':
                 value = s.poll(device,data['key'])

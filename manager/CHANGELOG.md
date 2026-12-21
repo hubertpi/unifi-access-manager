@@ -1,3 +1,8 @@
+## 0.1.4
+
+- Show a larger badge sign-in prompt and a spinner while waiting for a scan.
+- Keep Cancel available throughout polling and discard a simultaneous sign-in on cancellation.
+
 ## 0.1.3
 
 - Pair a desk reader from the standalone WebUI using a five-digit code in the add-on log.

@@ -12,6 +12,9 @@ async function api(op,fields={}){
 function render(next=state){
  state=next
  const stage=state.stage
+ const scanning=stage==='login' && !!key
+ el('panel').classList.toggle('scanning',scanning)
+ el('title').textContent=scanning?'Scan your badge':'Workstation locked'
  code.hidden=again.hidden=stage!=='verify'
  reader.hidden=stage!=='reader'
  button.hidden=false
@@ -20,7 +23,7 @@ function render(next=state){
   request:['Request Setup Code','Set up this browser to use a desk reader.'],
   verify:['Verify Code','Enter the five-digit code from the add-on log for workstation '+state.ref+'. It expires in five minutes.'],
   reader:['Pair Workstation','Choose your desk reader. Pairing disconnects its previous browser.'],
-  login:key?['Cancel','Scan your employee badge now.']:['Sign in','Use your employee badge to sign in.']
+  login:key?['Cancel','Hold your employee badge against the reader.']:['Sign in','Use your employee badge to sign in.']
  }
  const [label,hint]=labels[stage]
  button.textContent=label
@@ -71,9 +74,11 @@ async function run(stage){
   while(key===current){
    await new Promise(resolve=>setTimeout(resolve,900))
    if(key!==current)return
-   button.disabled=true
-   if(await api('check',{key})){location.replace('/');return}
-   button.disabled=false
+   let signedIn
+   try{signedIn=await api('check',{key:current})}
+   catch(e){if(key!==current)return;throw e}
+   if(key!==current)return
+   if(signedIn){location.replace('/');return}
   }
- }catch(e){key=null;error(e);await refresh()}
+ }catch(e){key=null;render();error(e);await refresh()}
 }

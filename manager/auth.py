@@ -155,7 +155,7 @@ class Stations:
             if u['device']==device:
                 self.revoke(session)
         value = secrets.token_urlsafe(32)
-        self.users[digest(value)] = dict(uid=uid, token=info['token'], device=device,
+        self.users[digest(value)] = dict(scan=key, uid=uid, token=info['token'], device=device,
             actor='badge/'+uid+'/'+secrets.token_hex(8), end=time.monotonic()+300)
         return value
 
