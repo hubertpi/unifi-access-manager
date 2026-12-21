@@ -23,7 +23,7 @@
 #match{display:block;margin-top:12px}
 #who{overflow-wrap:anywhere}
 @media(max-width:900px){#home{grid-template-columns:1fr}#home button{padding:18px;display:grid;grid-template-columns:auto 1fr auto;gap:2px 16px;align-items:center}#home svg{grid-row:1/3;margin:0;width:48px;height:48px;padding:9px}#home span{grid-column:2;margin:0}#home b{grid-column:3;grid-row:1/3;margin:0}}
-#prefs{max-width:650px;margin:auto}#prefs .actions button{flex:0 1 auto}#returning{width:min(465px,94%)}#returning p{overflow-wrap:anywhere}#rehireLink span{color:#08766c;font-size:20px}</style>
+#prefs{max-width:650px;margin:auto}#prefs .actions button{flex:0 1 auto}#returning{width:min(465px,94%)}#returning p{overflow-wrap:anywhere}#rehireLink span{color:#08766c;font-size:20px}.ukg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.ukg strong{font:600 19px monospace;user-select:all}.ukg button{padding:5px 10px}</style>
 <header><nav><a class="brand" id="brand" href="#home" style="color:inherit;text-decoration:none"><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="#67e0cd" stroke-width="2.5"><rect x="3" y="6" width="24" height="25" rx="5"/><path d="M11 2h8v8h-8Z" fill="#102138"/><circle cx="15" cy="18" r="3"/><path d="M9 27q6-9 12 0"/></svg>UniFi Access Manager <small style="color:#b6cede;font-weight:500">v__VERSION__</small></a><button id="back">Home</button><button id="settings">⚙ Settings</button></nav></header>
 <main><div class="row title"><h1 id="heading">Employee badges</h1><span class="pill">Connecting…</span></div><div id="notice" style="overflow-wrap:anywhere" role="status"></div>
 <div id="home">
@@ -46,5 +46,5 @@
 <hr><strong>New badge</strong><p id="newCard" class="status" role="status"></p>
 <p class="note">The selected role replaces all current group memberships.</p>
 <div class="actions"><button id="discard">Cancel</button><button class="primary" id="activate" disabled>Continue to scan</button></div></dialog>
-<dialog id="tap"><h2 id="task"></h2><p id="info"></p><p class="status" id="ready"></p><p id="warning" class="error" role="alert"></p><div class="actions"><button id="cancel">Cancel</button><button id="commit" class="primary" disabled>Confirm</button></div></dialog><dialog id="choose"><h2>Replace badge</h2><p id="employee"></p><label>Badge to retire<select id="old"></select></label><div class="actions"><button id="closeChoice">Cancel</button><button class="primary" id="replace">Continue to scan</button></div></dialog></main>
+<dialog id="tap"><h2 id="task"></h2><p id="info"></p><p class="status" id="ready"></p><div id="ukgScan"></div><p id="warning" class="error" role="alert"></p><div class="actions"><button id="cancel">Cancel</button><button id="commit" class="primary" disabled>Confirm</button></div></dialog><dialog id="choose"><h2>Replace badge</h2><p id="employee"></p><label>Badge to retire<select id="old"></select></label><div class="actions"><button id="closeChoice">Cancel</button><button class="primary" id="replace">Continue to scan</button></div></dialog></main>
 <script src="app.js" defer></script></html>

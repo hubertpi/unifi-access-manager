@@ -1,0 +1,22 @@
+configuration:
+  host:
+    name: UniFi console host
+    description: CloudKey IP address or hostname without https:// or a port.
+  port:
+    name: Access API port
+    description: The standard local UniFi Access API port is 12445.
+  api_token:
+    name: UniFi Access API token
+    description: "Use view:user, view:device and view:credential. Live operations also require edit:user and edit:credential."
+  certificate_sha256:
+    name: Certificate SHA-256 fingerprint
+    description: For a self-signed console, enter its verified certificate fingerprint. Leave blank for standard TLS verification.
+  operators:
+    name: Authorized Home Assistant user IDs
+    description: Only these users may use the app. An empty list blocks access.
+  reader_ids:
+    name: Permitted reader IDs
+    description: Leave empty to list all supported adopted readers.
+  read_only:
+    name: Read-only mode
+    description: Prevents enrollment, badge changes, termination and reactivation.

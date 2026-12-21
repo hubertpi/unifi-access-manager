@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'manager'))
-from access import Manager, Problem, public_user, ACTIVE, INACTIVE, NFC
+from access import ukg_number, Manager, Problem, public_user, ACTIVE, INACTIVE, NFC
 
 
 class Fake:
@@ -82,7 +82,7 @@ class Fake:
         if path.startswith(NFC+'tokens/'):
             token=parts[-1]
             if method=='GET':
-                return dict(token=token,status='pending')
+                return dict(token=token,status='pending',nfc_id='01:02:03:04')
             self.inventory.remove(token)
             return
         raise AssertionError((method,path))
@@ -100,10 +100,21 @@ class Flows(unittest.TestCase):
         return dict(id=uid,rev=u['rev'])
     def stage(self,d):
         job=self.runop('start',reader='desk',**d)
-        self.assertNotIn('private',self.runop('poll',job=job))
+        self.assertEqual(self.runop('poll',job=job),dict(display=str(self.fake.taps),ukg='67305985'))
         return job
     def commit(self,d):
         return self.runop('commit',job=self.stage(d))
+    def test_clock_format(self):
+        self.assertEqual(ukg_number('FFFFFFFF'),'4294967295')
+        self.assertEqual(ukg_number('01-00-00-00'),'1')
+        for bad in [None,'','123456','12345678901234','G0000000',12345678]:
+            self.assertIsNone(ukg_number(bad))
+
+    def test_scan_without_uid(self):
+        self.fake.fail=('GET',NFC+'tokens/private-1')
+        job=self.runop('start',reader='desk',**self.new)
+        self.assertEqual(self.runop('poll',job=job),dict(display='1',ukg=None))
+
     def test_setup(self):
         info=self.runop('setup')
         self.assertEqual([r['id'] for r in info['roles']],['shop','hr','c'])

@@ -24,3 +24,7 @@ UniFi does not offer a single transaction for these workflows. If a request time
 ## Badge preview
 
 Settings → Badge layout accepts a JSON file under 600 KB containing a "logo" PNG data URL and "lines", an array of up to six short strings. The preview uses a portrait badge with a centered name and optional number. The file stays in the current browser. No card printing or uploading is involved.
+
+## UKG time clocks
+
+The scan dialog and success message show a copyable badge number calculated from the raw four-byte NFC UID as an unsigned little-endian integer. Verify this format on your clock. The app never sends data to UKG. Unsupported or unavailable UIDs show an unavailable message. The UniFi display ID and alias are never substituted. Credential lookup requires view:credential.

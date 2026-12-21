@@ -2,6 +2,28 @@
 const $ = id => document.getElementById(id)
 const text = (id,value) => { $(id).textContent = value }
 const say = value => text('notice',value)
+function showUKG(parent,number){
+ const line=document.createElement('div')
+ line.className='ukg'
+ if(!number)line.textContent='UKG number unavailable. Verify at the clock.'
+ else{
+  const value=document.createElement('strong'),copy=document.createElement('button')
+  value.textContent=number
+  copy.type='button';copy.textContent='Copy'
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(number);copy.textContent='Copied'}
+   catch{
+    const range=document.createRange()
+    range.selectNodeContents(value)
+    const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range)
+    copy.textContent='Selected · Copy manually'
+   }
+  }
+  line.append('UKG badge number',value,copy)
+ }
+ parent.append(line)
+}
+let nextUKG
 const paths = {home:'', signup:'#new-employee', people:'#badge-change', termination:'#termination', prefs:'#settings', rehire:'#employee-rehire'}
 const titles = {home:'Employee badges', signup:'New Employee', people:'Employee Badge Change', termination:'Employee Termination', prefs:'Settings', rehire:'Employee Rehire'}
 let view, setup, pref='', selected=null, job=null, saving=false, revision=0, debounce, nextMessage=''
@@ -72,6 +94,8 @@ function route(){
  text('heading',titles[view])
  document.title=titles[view]+' · UniFi Access Manager'
  say(nextMessage);nextMessage=''
+ if(nextUKG!==undefined)showUKG($('notice'),nextUKG)
+ nextUKG=undefined
  text('err','')
  search()
  refresh()
@@ -157,7 +181,7 @@ function release(id){
 function stopScan(){
  const previous=job;job=null
  if(previous)release(previous.id)
- $('tap').close()
+ $('tap').close();$('ukgScan').replaceChildren()
 }
 $('cancel').onclick=stopScan
 $('tap').oncancel=e=>{e.preventDefault();if(!saving)stopScan()}
@@ -165,7 +189,7 @@ $('confirmEnd').oncancel=e=>{if(saving)e.preventDefault()}
 async function start(fields,summary,label){
  if(!available()||job||saving)return
  const current=job={}
- text('task','Scan new badge');text('info',summary);text('commit',label)
+ $('ukgScan').replaceChildren();text('task','Scan new badge');text('info',summary);text('commit',label)
  text('warning','');text('ready','Starting reader…')
  $('commit').disabled=true;$('tap').showModal()
  try{
@@ -178,7 +202,9 @@ async function start(fields,summary,label){
    const display=await api('poll',{job:current.id})
    if(job!==current)return
    if(display){
-    text('ready','Badge '+display+' scanned. Confirm within 90 seconds.')
+    current.ukg=display.ukg
+    text('ready',(display.display?'UniFi badge '+display.display:'Badge')+' scanned. Confirm within 90 seconds.')
+    showUKG($('ukgScan'),current.ukg)
     $('commit').disabled=false
     return
    }
@@ -192,7 +218,7 @@ async function save(op,fields){
  saving=true
  for(const id of ['commit','end','cancel','keep'])$(id).disabled=true
  text(op==='commit'?'ready':'impact','Saving in UniFi…')
- try{nextMessage=await api(op,fields)}
+ try{nextMessage=await api(op,fields);if(op==='commit')nextUKG=job.ukg}
  catch(e){nextMessage=e.message+' Verify the record in UniFi before retrying.'}
  finally{
   job=null;saving=false

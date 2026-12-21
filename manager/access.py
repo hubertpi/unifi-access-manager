@@ -14,6 +14,16 @@ NFC = 'credentials/nfc_cards/'
 ACTIVE, INACTIVE = 'ACTIVE', 'DEACTIVATED'
 
 
+def ukg_number(uid):
+    """Only four-byte UIDs are verified for this clock format."""
+    if not isinstance(uid, str):
+        return None
+    raw = re.sub(r'[: -]', '', uid.strip())
+    if re.fullmatch('[0-9a-fA-F]{8}', raw):
+        return str(int.from_bytes(bytes.fromhex(raw), 'little'))
+    return None
+
+
 class Problem(Exception):
     pass
 
@@ -354,9 +364,16 @@ class Manager:
                 info=self.api(NFC+'sessions/'+segment(j['sid'])) or {}
                 if not info.get('token'):
                     return None
-                j.update(token=info['token'],display=str(info.get('card_id') or 'Scanned'),
+                token = info['token']
+                try:
+                    detail = self.api(NFC+'tokens/'+segment(token)) or {}
+                except Problem:
+                    detail = {}
+                uid = detail.get('nfc_id') or info.get('nfc_id')
+                display = detail.get('display_id') or info.get('card_id') or info.get('id')
+                j.update(token=token, display=str(display or ''), ukg=ukg_number(uid),
                          until=time.monotonic()+90)
-            return j['display']
+            return dict(display=j['display'], ukg=j['ukg'])
         require(op=='commit' and j.get('token'),'Scan a badge first.')
         try:
             return self.apply(j['data'],j['token'])
