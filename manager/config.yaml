@@ -1,0 +1,30 @@
+name: UniFi Access Manager
+version: "0.1.0"
+slug: unifi_access_manager
+url: https://github.com/hubertpi/unifi-access-manager
+description: Register employees, replace badges, deactivate and rehire with UniFi Access.
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:badge-account
+panel_title: Access Manager
+panel_admin: true
+options:
+  host: ""
+  port: 12445
+  api_token: ""
+  certificate_sha256: ""
+  operators: []
+  reader_ids: []
+  read_only: true
+schema:
+  host: str
+  port: port
+  api_token: password
+  certificate_sha256: str
+  operators: [str]
+  reader_ids: [str]
+  read_only: bool

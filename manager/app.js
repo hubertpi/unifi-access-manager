@@ -1,0 +1,231 @@
+'use strict'
+const $ = id => document.getElementById(id)
+const text = (id,value) => { $(id).textContent = value }
+const say = value => text('notice',value)
+const paths = {home:'', signup:'#new-employee', people:'#badge-change', termination:'#termination', prefs:'#settings', rehire:'#employee-rehire'}
+const titles = {home:'Employee badges', signup:'New Employee', people:'Employee Badge Change', termination:'Employee Termination', prefs:'Settings', rehire:'Employee Rehire'}
+let view, setup, pref='', selected=null, job=null, saving=false, revision=0, debounce, nextMessage=''
+const identify = u => u.name+(u.num?' · #'+u.num:'')
+const readonly = () => !setup || setup.readonly
+const available = () => !readonly() && setup.readers.some(r=>r.id===pref && r.online===true)
+
+async function api(op,fields={}) {
+ const res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json','X-Access-Manager':'1'},
+   body:JSON.stringify({...fields,op}),cache:'no-store'})
+ const result=await res.json()
+ if(!res.ok)throw Error(result.error||'Request failed. Check Home Assistant.')
+ return result.data
+}
+function roleOptions(id){
+ const sel=$(id),old=sel.value
+ sel.replaceChildren(new Option('Select a role',''))
+ for(const r of setup.roles)sel.add(new Option(r.name+' ('+r.count+')',r.id))
+ sel.value=setup.roles.some(r=>r.id===old)?old:''
+}
+function refresh(){
+ const full=[$('first').value.trim(),$('last').value.trim()].join(' ').trim()
+ for(const [id,label,size] of [['person',full||'First Last',17],['printed',$('number').value.trim(),12.2]]){
+  const t=$(id);t.textContent=label;t.setAttribute('font-size',size)
+  const width=t.getComputedTextLength()
+  if(width>194)t.setAttribute('font-size',size*194/width)
+ }
+ text('state',!setup?'Connecting to UniFi…':readonly()?'Read-only mode':available()?'Employee registration completes when a badge is assigned.':'Choose an online reader in Settings.')
+ $('scan').disabled=!available()
+ $('save').disabled=!setup
+ $('activate').disabled=!available()||!$('nextRole').value
+}
+async function connect(){
+ const pill=document.querySelector('.pill')
+ try{
+  setup=await api('setup')
+  pill.textContent=readonly()?'UniFi · Read only':'UniFi · Live'
+  roleOptions('role')
+  const sel=$('default')
+  sel.replaceChildren(new Option('Select a reader',''))
+  for(const r of setup.readers)sel.add(new Option(r.name+' · '+r.model+' · '+r.id+(r.online===true?'':' (offline or unknown)'),r.id))
+  try{pref=localStorage.getItem('uam.reader.'+setup.site)||''}catch{}
+  sel.value=pref
+ }catch(e){setup=null;pill.textContent='Disconnected';say(e.message+' Reload to reconnect.')}
+ refresh()
+}
+$('save').onclick=()=>{
+ if(!$('default').value)return say('Select a desk reader.')
+ pref=$('default').value
+ try{localStorage.setItem('uam.reader.'+setup.site,pref);say('Default reader saved.')}
+ catch{say('Browser storage unavailable. Reader set for this tab.')}
+ refresh()
+}
+function route(){
+ if(saving)return
+ stopScan()
+ for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close()
+ selected=null
+ view=Object.keys(paths).find(k=>paths[k]===location.hash)||'home'
+ const page=['termination','rehire'].includes(view)?'people':view
+ for(const id of ['home','people','signup','prefs'])$(id).hidden=id!==page
+ $('settings').classList.toggle('on',['prefs','rehire'].includes(view))
+ $('back').classList.toggle('on',view==='home')
+ $('default').value=pref
+ $('search').value=''
+ $('search').placeholder='Search '+(view==='rehire'?'inactive ':'')+'employees by name or employee number'
+ if(view==='home')$('signup').reset()
+ text('heading',titles[view])
+ document.title=titles[view]+' · UniFi Access Manager'
+ say(nextMessage);nextMessage=''
+ text('err','')
+ search()
+ refresh()
+ window.scrollTo(0,0)
+ if(page==='people')$('search').focus()
+}
+function navigate(id){
+ if(saving||id===view)return
+ const depth=history.state?.depth||0
+ if(id==='home'&&depth)return history.go(-depth)
+ if(id==='prefs'&&view==='rehire'&&history.state?.fromSettings)return history.back()
+ if(id==='home'||(id==='prefs'&&view!=='home'))history.replaceState({depth:id==='home'?0:depth},'',location.pathname+location.search+paths[id])
+ else history.pushState({depth:depth+1,fromSettings:view==='prefs'},'',paths[id])
+ route()
+}
+for(const [id,page] of Object.entries({brand:'home',back:'home',new:'signup',directory:'people',termination:'termination',settings:'prefs',rehireLink:'rehire',cancelPrefs:'home',abandon:'home'})){
+ $(id).onclick=e=>{e.preventDefault();navigate(page)}
+}
+window.onpopstate=route
+window.onpagehide=()=>{if(!saving)stopScan()}
+$('signup').oninput=refresh
+$('signup').onsubmit=e=>{
+ e.preventDefault()
+ start({action:'new',first:$('first').value.trim(),last:$('last').value.trim(),num:$('number').value.trim(),role:$('role').value},
+       $('person').textContent+' · '+$('role').selectedOptions[0].text,'Create employee')
+}
+function search(){
+ const rev=++revision, q=$('search').value.trim()
+ clearTimeout(debounce)
+ $('list').replaceChildren();text('match','')
+ if(!q)return
+ text('match','Searching…')
+ debounce=setTimeout(async()=>{
+  try{
+   const results=await api('search',{query:q,rehire:view==='rehire'})
+   if(rev!==revision)return
+   text('match',results.length===30?'Showing up to 30 matches. Refine your search.':results.length?results.length+' match'+(results.length===1?'':'es'):'No matching employees.')
+   for(const u of results){
+    const row=document.createElement('article'),box=document.createElement('div'),title=document.createElement('strong'),line=document.createElement('p'),button=document.createElement('button')
+    row.className='row';title.textContent=identify(u)
+    line.textContent=(view==='rehire'?'Inactive · ':'')+(u.badges.length?'Badge '+u.badges.join(', '):'No badge')
+    button.textContent=view==='rehire'?'Rehire':view==='termination'?'Review termination':'Replace badge'
+    button.disabled=readonly()||(view==='people'&&!u.badges.length)
+    button.onclick=()=>review(u)
+    box.append(title,line);row.append(box,button);$('list').append(row)
+   }
+  }catch(e){if(rev===revision)text('match',e.message)}
+ },240)
+}
+$('search').oninput=()=>{say('');search()}
+function review(u){
+ selected=u
+ if(view==='termination'){
+  text('who',identify(u))
+  text('impact','Deactivate this employee and keep the record.'+(u.badges.length?' Unassign and permanently delete these badges: '+u.badges.join(', ')+'.':' No NFC badges are assigned.'))
+  $('confirmEnd').showModal()
+ }else if(!available())say('Select an online reader in Settings.')
+ else if(view==='rehire'){
+  if(u.badges.length)return say('Resolve remaining badges in UniFi before rehire.')
+  text('returnName',identify(u));text('former','Inactive employee')
+  roleOptions('nextRole');$('nextRole').value=''
+  text('newCard','Scan a new badge before reactivation.')
+  refresh();$('returning').showModal()
+ }else{
+  text('employee',identify(u))
+  $('old').replaceChildren(...u.badges.map(b=>new Option(b,b)))
+  if(u.badges.length>1)$('old').selectedIndex=-1
+  $('replace').disabled=!$('old').value
+  $('choose').showModal()
+ }
+}
+const ref=()=>({id:selected.id,rev:selected.rev})
+$('old').onchange=()=>{$('replace').disabled=!$('old').value}
+$('nextRole').onchange=refresh
+$('closeChoice').onclick=()=>$('choose').close()
+$('keep').onclick=()=>$('confirmEnd').close()
+$('discard').onclick=()=>$('returning').close()
+$('replace').onclick=()=>start({...ref(),action:'replace',old:$('old').value},identify(selected)+' · Assign a new badge and permanently delete '+$('old').value+'.','Replace badge')
+$('activate').onclick=()=>start({...ref(),action:'rehire',role:$('nextRole').value},identify(selected)+' · Replace existing roles with '+$('nextRole').selectedOptions[0].text+'.','Reactivate employee')
+function release(id){
+ if(id)api('cancel',{job:id}).catch(()=>{})
+}
+function stopScan(){
+ const previous=job;job=null
+ if(previous)release(previous.id)
+ $('tap').close()
+}
+$('cancel').onclick=stopScan
+$('tap').oncancel=e=>{e.preventDefault();if(!saving)stopScan()}
+$('confirmEnd').oncancel=e=>{if(saving)e.preventDefault()}
+async function start(fields,summary,label){
+ if(!available()||job||saving)return
+ const current=job={}
+ text('task','Scan new badge');text('info',summary);text('commit',label)
+ text('warning','');text('ready','Starting reader…')
+ $('commit').disabled=true;$('tap').showModal()
+ try{
+  current.id=await api('start',{...fields,reader:pref})
+  if(job!==current)return release(current.id)
+  text('ready','Hold the new badge against the reader.')
+  while(job===current){
+   await new Promise(done=>setTimeout(done,900))
+   if(job!==current)return
+   const display=await api('poll',{job:current.id})
+   if(job!==current)return
+   if(display){
+    text('ready','Badge '+display+' scanned. Confirm within 90 seconds.')
+    $('commit').disabled=false
+    return
+   }
+  }
+ }catch(e){
+  if(job===current){release(current.id);text('ready','Scan stopped');text('warning',e.message)}
+ }
+}
+async function save(op,fields){
+ if(saving)return
+ saving=true
+ for(const id of ['commit','end','cancel','keep'])$(id).disabled=true
+ text(op==='commit'?'ready':'impact','Saving in UniFi…')
+ try{nextMessage=await api(op,fields)}
+ catch(e){nextMessage=e.message+' Verify the record in UniFi before retrying.'}
+ finally{
+  job=null;saving=false
+  for(const id of ['end','cancel','keep'])$(id).disabled=false
+  if(op==='commit'&&view==='signup'&&nextMessage.startsWith('Employee created')&&location.hash===paths.signup){
+   $('signup').reset();$('tap').close();navigate('home')
+  }else route()
+  connect()
+ }
+}
+$('commit').onclick=()=>save('commit',{job:job.id})
+$('end').onclick=()=>save('terminate',{...ref(),confirm:true})
+route()
+connect()
+
+function showLayout(layout) {
+ if(!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(layout.logo) ||
+    !Array.isArray(layout.lines)||layout.lines.length>6||
+    !layout.lines.every(s=>typeof s==='string'&&s.length<=80))throw Error('Invalid layout')
+ $('badgeLogo').setAttribute('href',layout.logo)
+ $('fallback').textContent=''
+ $('footerLines').querySelectorAll('text').forEach((node,i)=>node.textContent=layout.lines[i]||'')
+ text('layoutStatus','Custom badge preview loaded for this browser.')
+}
+const layoutKey='uam.layout.v1'
+try{const saved=localStorage.getItem(layoutKey);if(saved)showLayout(JSON.parse(saved))}catch{}
+$('layoutFile').onchange=async e=>{
+ const file=e.target.files[0]
+ if(!file)return
+ try{
+  if(file.size>600000)throw Error('Layout too large')
+  const layout=JSON.parse(await file.text())
+  showLayout(layout)
+  localStorage.setItem(layoutKey,JSON.stringify({logo:layout.logo,lines:layout.lines}))
+ }catch{text('layoutStatus','Unable to save this layout. Check the file and browser storage.')}
+}
