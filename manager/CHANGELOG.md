@@ -1,3 +1,8 @@
+## 0.1.6
+
+- Use a static badge background across workstations with the employee name and optional number overlaid as you type.
+- Remove the browser-specific badge layout import.
+
 ## 0.1.5
 
 - Prefer UKG badge numbers in employee searches and badge dialogs. Mark fallback UniFi IDs as unsuitable for UKG.

@@ -247,25 +247,3 @@ $('commit').onclick=()=>save('commit',{job:job.id})
 $('end').onclick=()=>save('terminate',{...ref(),confirm:true})
 route()
 connect()
-
-function showLayout(layout) {
- if(!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(layout.logo) ||
-    !Array.isArray(layout.lines)||layout.lines.length>6||
-    !layout.lines.every(s=>typeof s==='string'&&s.length<=80))throw Error('Invalid layout')
- $('badgeLogo').setAttribute('href',layout.logo)
- $('fallback').textContent=''
- $('footerLines').querySelectorAll('text').forEach((node,i)=>node.textContent=layout.lines[i]||'')
- text('layoutStatus','Custom badge preview loaded for this browser.')
-}
-const layoutKey='uam.layout.v1'
-try{const saved=localStorage.getItem(layoutKey);if(saved)showLayout(JSON.parse(saved))}catch{}
-$('layoutFile').onchange=async e=>{
- const file=e.target.files[0]
- if(!file)return
- try{
-  if(file.size>600000)throw Error('Layout too large')
-  const layout=JSON.parse(await file.text())
-  showLayout(layout)
-  localStorage.setItem(layoutKey,JSON.stringify({logo:layout.logo,lines:layout.lines}))
- }catch{text('layoutStatus','Unable to save this layout. Check the file and browser storage.')}
-}

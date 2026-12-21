@@ -25,7 +25,7 @@ UniFi does not offer a single transaction for these workflows. If a request time
 
 ## Badge preview
 
-Settings → Badge layout accepts a JSON file under 600 KB containing a "logo" PNG data URL and "lines", an array of up to six short strings. The preview uses a portrait badge with a centered name and optional number. The file stays in the current browser. No card printing or uploading is involved.
+Open the app through Home Assistant once to install the original blank CardExchange background PNG. The app checks the exact file fingerprint and stores the artwork in its private data directory. All workstations use the same background. The preview overlays the name and optional employee number as you type. Employee details are never embedded in the stored artwork.
 
 ## UKG time clocks
 

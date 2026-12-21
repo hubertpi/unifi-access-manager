@@ -1,3 +1,5 @@
+import base64
+import tempfile
 from http.cookies import SimpleCookie
 from auth import Stations, digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,34 @@ from access import Manager, Problem
 ROOT = Path(__file__).parent
 VERSION = re.search(r'^version: "([0-9]+[.][0-9]+[.][0-9]+)"$', (ROOT/'config.yaml').read_text(), re.M)[1]
 INDEX = (ROOT/'index.html').read_text().replace('__VERSION__',VERSION).encode()
+
+
+ARTWORK = Path('/data/badge-background.png')
+ARTWORK_SHA256 = '93f7e1367977c321a5d6fb6fad731b610098cdbcc217d3c4d7e41da5c3a9bd74'
+
+
+def install_artwork(raw):
+    # Only this exact blank PNG may be provisioned. No employee uploads.
+    if hashlib.sha256(raw).hexdigest()!=ARTWORK_SHA256:
+        return False
+    try:
+        with tempfile.NamedTemporaryFile(dir=ARTWORK.parent) as f:
+            f.write(raw)
+            f.flush()
+            ARTWORK.hardlink_to(f.name)
+    except FileExistsError:
+        return False
+    return True
+
+
+def employee_page(ingress=False):
+    if ARTWORK.is_file():
+        source = b'data:image/png;base64,'+base64.b64encode(ARTWORK.read_bytes())
+        return INDEX.replace(b'__BADGE_BACKGROUND__', source)
+    note = (b'<a href="artwork">Install the badge background</a>' if ingress else
+            b'Background not installed. Open the app in Home Assistant to set it up.')
+    return INDEX.replace(b'__BADGE_BACKGROUND__',b'').replace(
+        b'Badge preview</h2>',b'Badge preview</h2><p>'+note+b'</p>')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,6 +66,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def artwork_setup(self):
+        # This isolated bootstrap page cannot request employee data or change access.
+        return (self.client_address[0]=='172.30.32.2' and self.headers.get('X-Remote-User-Id')
+                and not ARTWORK.exists())
+
     def authorized(self):
         if self.client_address[0]!='172.30.32.2':
             self.reply(403,dict(error='Use Home Assistant Ingress.'))
@@ -47,13 +82,17 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        path=self.path.split('?')[0]
+        if (self.artwork_setup() and (path in ('/artwork','/artwork.js') or
+                (path=='/' and self.headers['X-Remote-User-Id'] not in self.server.manager.cfg.get('operators',[])))):
+            file,mime=('artwork.html','text/html') if path!='/artwork.js' else ('artwork.js','text/javascript')
+            return self.reply(200,(ROOT/file).read_bytes(),mime)
         if not self.authorized():
             return
-        path=self.path.split('?')[0]
         if path not in ('/','/app.js'):
             return self.reply(404,{})
         file,mime=('index.html','text/html') if path=='/' else ('app.js','text/javascript')
-        self.reply(200,INDEX if path=='/' else (ROOT/file).read_bytes(),mime)
+        self.reply(200,employee_page(ingress=True) if path=='/' else (ROOT/file).read_bytes(),mime)
 
     def dispatch(self, op, data):
         if op not in ('setup','search','start','poll','cancel','commit','terminate'):
@@ -61,6 +100,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.manager.request(self.actor,op,data)
 
     def do_POST(self):
+        if self.path=='/artwork' and self.artwork_setup():
+            size = self.headers.get('Content-Length','')
+            if (self.headers.get('X-Access-Manager')!='1' or self.headers.get_content_type()!='image/png'
+                    or not size.isdigit() or len(size)>6 or not 0<int(size)<=200000):
+                return self.reply(400,{})
+            return self.reply(200 if install_artwork(self.rfile.read(int(size))) else 400,{})
         if not self.authorized():
             return
         if (self.path!='/api' or self.headers.get('X-Access-Manager')!='1'
@@ -92,6 +137,9 @@ class Handler(BaseHTTPRequestHandler):
 class Standalone(Handler):
     timeout = 10
 
+    def artwork_setup(self):
+        return False
+
     def identity(self):
         cookies = SimpleCookie(self.headers.get('Cookie',''))
         def key(name):
@@ -114,7 +162,7 @@ class Standalone(Handler):
                     if path=='/app.js':
                         return self.reply(200,(ROOT/'app.js').read_bytes(),'text/javascript')
                     if path=='/':
-                        return self.reply(200,INDEX,'text/html')
+                        return self.reply(200,employee_page(),'text/html')
         if path!='/':
             return self.reply(403,dict(error='Workstation locked.'))
         content = (ROOT/'standalone.html').read_text().replace('__VERSION__', VERSION)
