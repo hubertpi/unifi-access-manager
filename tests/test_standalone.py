@@ -30,3 +30,46 @@ class Direct(unittest.TestCase):
                         conn.close()
                 finally:
                     server.shutdown()
+
+    def test_pair_over_https(self):
+        import json
+        from unittest.mock import patch
+        from auth import Stations
+        from test_auth import Reader, Manager
+        with tempfile.TemporaryDirectory() as tmp:
+            with standalone(Path(tmp),('127.0.0.1',0)) as server:
+                server.stations=Stations(Manager(dict(read_only=True,host='test'),Reader()),Path(tmp))
+                threading.Thread(target=server.serve_forever,daemon=True).start()
+                try:
+                    ctx=ssl.create_default_context(cafile=str(Path(tmp)/'server.crt'))
+                    ctx.check_hostname=False
+                    host,port=server.server_address
+                    cookies={}
+                    def call(op,status=200,**params):
+                        conn=http.client.HTTPSConnection(host,port,context=ctx,timeout=5)
+                        headers={'Origin':f'https://{host}:{port}','Content-Type':'application/json',
+                                 'X-Access-Manager':'1','Cookie':'; '.join(cookies.values())}
+                        conn.request('POST','/api',json.dumps(dict(op=op,**params)),headers)
+                        resp=conn.getresponse()
+                        body=json.loads(resp.read())
+                        self.assertEqual(resp.status,status,body)
+                        cookie=resp.getheader('Set-Cookie')
+                        if cookie:
+                            self.assertIn('Secure; HttpOnly; SameSite=Strict',cookie)
+                            cookies[cookie.split('=')[0]]=cookie.split(';')[0]
+                        conn.close()
+                        return body.get('data')
+                    self.assertEqual(call('paired')['stage'],'request')
+                    with patch('auth.secrets.randbelow',return_value=23),patch('builtins.print'):
+                        result=call('issue')
+                        self.assertEqual(set(result),{'ref','stage'})
+                    call('setup',401)
+                    self.assertEqual(call('verify',code='00023')['stage'],'reader')
+                    call('pair',reader='desk')
+                    call('setup',401)
+                    self.assertTrue(call('check',key=call('signin')))
+                    self.assertEqual(call('setup')['station'],'desk')
+                    call('logout')
+                    call('setup',401)
+                finally:
+                    server.shutdown()

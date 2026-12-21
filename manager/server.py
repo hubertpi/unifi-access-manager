@@ -1,3 +1,5 @@
+from http.cookies import SimpleCookie
+from auth import Stations, digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
@@ -28,6 +30,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer')
         self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+        if getattr(self,'outgoing',None):
+            self.send_header('Set-Cookie',self.outgoing)
+            self.outgoing=None
         self.end_headers()
         self.wfile.write(body)
 
@@ -50,6 +55,11 @@ class Handler(BaseHTTPRequestHandler):
         file,mime=('index.html','text/html') if path=='/' else ('app.js','text/javascript')
         self.reply(200,INDEX if path=='/' else (ROOT/file).read_bytes(),mime)
 
+    def dispatch(self, op, data):
+        if op not in ('setup','search','start','poll','cancel','commit','terminate'):
+            raise Problem('Unknown action.')
+        return self.server.manager.request(self.actor,op,data)
+
     def do_POST(self):
         if not self.authorized():
             return
@@ -63,10 +73,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413,{})
             payload=json.loads(self.rfile.read(size))
             op=payload.pop('op')
-            if op not in ('setup','search','start','poll','cancel','commit','terminate'):
+            if op not in ('setup','search','start','poll','cancel','commit','terminate','issue','verify','pair','paired','signin','stop','check','logout','reader'):
                 raise Problem('Unknown action.')
-            result=self.server.manager.request(self.actor,op,payload)
+            result=self.dispatch(op,payload)
             status,out=200,dict(data=result)
+        except Locked:
+            status,out=401,dict(error='Sign in again.')
         except Problem as e:
             status,out=409,dict(error=str(e))
         except Exception as e:
@@ -77,20 +89,91 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(status,out)
 
 
-# This listener never receives a Manager, the UniFi token or Ingress headers as authority.
-class Standalone(BaseHTTPRequestHandler):
+class Standalone(Handler):
     timeout = 10
-    log_message = Handler.log_message
-    reply = Handler.reply
+
+    def identity(self):
+        cookies = SimpleCookie(self.headers.get('Cookie',''))
+        def key(name):
+            return digest(cookies[name].value if name in cookies else '')
+        return key('__Host-station'), key('__Host-login')
+
+    def cookie(self, name, value, age):
+        self.outgoing = f'__Host-{name}={value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}'
 
     def do_GET(self):
-        if self.path.split('?')[0] not in ('/', '/index.html'):
-            return self.reply(403, {'error':'Workstation locked.'})
+        path = self.path.split('?')[0]
+        if path=='/login.js':
+            return self.reply(200,(ROOT/'login.js').read_bytes(),'text/javascript')
+        if hasattr(self.server,'stations'):
+            stations = self.server.stations
+            device,session = self.identity()
+            with stations.m.lock:
+                stations.expire()
+                if stations.users.get(session,{}).get('device')==device:
+                    if path=='/app.js':
+                        return self.reply(200,(ROOT/'app.js').read_bytes(),'text/javascript')
+                    if path=='/':
+                        return self.reply(200,INDEX,'text/html')
+        if path!='/':
+            return self.reply(403,dict(error='Workstation locked.'))
         content = (ROOT/'standalone.html').read_text().replace('__VERSION__', VERSION)
-        self.reply(200, content.encode(), 'text/html')
+        self.reply(200,content.encode(),'text/html')
 
-    def do_POST(self):
-        self.reply(403, {'error':'Workstation locked.'})
+    def authorized(self):
+        if (not hasattr(self.server,'stations') or self.headers.get('Origin')!='https://'+self.headers.get('Host','')
+                or self.headers.get('Sec-Fetch-Site','same-origin')!='same-origin'):
+            self.reply(403,dict(error='Workstation locked.'))
+            return False
+        self.actor='locked'
+        return True
+
+    def dispatch(self, op, data):
+        s = self.server.stations
+        device,session = self.identity()
+        with s.m.lock:
+            s.expire()
+            if op=='paired':
+                return s.state(device)
+            if op=='issue':
+                value,ref=s.issue(device,self.client_address[0])
+                self.cookie('station',value,300)
+                return dict(stage='verify',ref=ref)
+            if op=='verify':
+                s.verify_code(device,data.get('code'))
+                return s.state(device)
+            if op=='pair':
+                self.cookie('station',s.pair(device,data['reader']),31536000)
+                return True
+            if op=='signin':
+                return s.begin(device)
+            if op=='stop':
+                if data.get('key') and s.pending.get(device)==data['key']:
+                    s.cancel(device)
+                return True
+            if op=='check':
+                value = s.poll(device,data['key'])
+                if value:
+                    self.cookie('login',value,300)
+                return bool(value)
+            if op=='logout':
+                s.revoke(session)
+                self.cookie('login','',0)
+                return True
+            user = s.users.get(session)
+            if not user or user['device']!=device:
+                raise Locked()
+            self.actor=user['actor']
+            try:
+                return s.request(device,session,op,data)
+            except Exception:
+                if session not in s.users:
+                    raise Locked() from None
+                raise
+
+
+class Locked(Exception):
+    pass
 
 
 class SecureServer(ThreadingHTTPServer):
@@ -126,12 +209,15 @@ def serve():
     server=ThreadingHTTPServer(('0.0.0.0',8099),Handler)
     server.manager=manager
     direct=standalone(Path('/data/standalone'))
+    direct.stations=Stations(manager,Path('/data/standalone'))
     threading.Thread(target=direct.serve_forever, daemon=True).start()
     print('Standalone HTTPS ready on port 8443. Workstation locked.')
     def cleanup():
         while True:
             threading.Event().wait(5)
-            manager.expire()
+            with manager.lock:
+                manager.expire()
+                direct.stations.expire()
     threading.Thread(target=cleanup,daemon=True).start()
     print('UniFi Access Manager', VERSION, 'ready on Ingress.')
     server.serve_forever()

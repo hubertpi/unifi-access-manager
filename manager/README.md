@@ -31,6 +31,11 @@ The scan dialog and success message show a copyable badge number calculated from
 
 ## Standalone HTTPS
 
-Open https://YOUR-HA-IP:8443/ directly on the local network. No Home Assistant account is needed to load the standalone page. This release keeps the page locked while badge authentication is in development. No employee, reader or API data is served on this port. The existing Ingress interface is unchanged.
+Open https://YOUR-HA-IP:8443/ in the workstation browser. No Home Assistant login is required on this workstation.
+
+1. Click **Request Setup Code**. Match the workstation reference to the entry in the Home Assistant add-on log. Treat log access as permission to pair readers. Codes expire after five minutes, allow five attempts, and are limited to one request per minute per source IP.
+2. Enter all five digits, including leading zeros. Select an online dedicated reader and pair it within those five minutes. This replaces any previous browser paired with that reader. Restrict reader_ids to dedicated desk readers. The browser remembers pairing for up to a year. Clearing cookies requires pairing again.
+3. Click **Sign in** and present an assigned badge within 30 seconds. The employee must be active and directly in the exact UniFi role Access Manager. Manage this role in UniFi. The server rechecks membership and badge ownership on employee requests. Sign out when done. Sessions expire after five minutes.
+4. Sign-in uses UniFi NFC enrollment sessions even in read-only mode and requires edit:credential and view:credential. It does not request a card reset or assign a badge. Use existing assigned badges only. Confirm your controller returns the assigned card token before relying on this feature. A new card may remain in inventory.
 
 A self-signed certificate is generated once in the app data directory. Verify its SHA-256 fingerprint against the app log before trusting it. This certificate is separate from the CloudKey certificate. Keep the port on your trusted network. The port can be changed or disabled in the app network settings.

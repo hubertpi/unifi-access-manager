@@ -1,3 +1,9 @@
+## 0.1.3
+
+- Pair a desk reader from the standalone WebUI using a five-digit code in the add-on log.
+- Require an active employee with an assigned badge and direct Access Manager membership for standalone login.
+- Reserve the Access Manager role for assignment in UniFi.
+
 ## 0.1.2
 
 - Add a standalone HTTPS landing page on port 8443. Employee data and operations remain locked on this port pending staff badge authentication.

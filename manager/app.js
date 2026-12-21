@@ -34,6 +34,7 @@ const available = () => !readonly() && setup.readers.some(r=>r.id===pref && r.on
 async function api(op,fields={}) {
  const res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json','X-Access-Manager':'1'},
    body:JSON.stringify({...fields,op}),cache:'no-store'})
+ if(res.status===401){location.replace('/');throw Error('Session expired.')}
  const result=await res.json()
  if(!res.ok)throw Error(result.error||'Request failed. Check Home Assistant.')
  return result.data
@@ -66,12 +67,22 @@ async function connect(){
   sel.replaceChildren(new Option('Select a reader',''))
   for(const r of setup.readers)sel.add(new Option(r.name+' · '+r.model+' · '+r.id+(r.online===true?'':' (offline or unknown)'),r.id))
   try{pref=localStorage.getItem('uam.reader.'+setup.site)||''}catch{}
+  if(setup.station){
+   pref=setup.station
+   $('logout').hidden=false
+   $('logout').onclick=async()=>{try{await api('logout');location.replace('/')}catch(e){say(e.message)}}
+   setTimeout(()=>location.replace('/'),300000)
+   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+  }
   sel.value=pref
  }catch(e){setup=null;pill.textContent='Disconnected';say(e.message+' Reload to reconnect.')}
  refresh()
 }
-$('save').onclick=()=>{
+$('save').onclick=async()=>{
  if(!$('default').value)return say('Select a desk reader.')
+ if(setup.station){
+  try{await api('reader',{reader:$('default').value})}catch(e){return say(e.message)}
+ }
  pref=$('default').value
  try{localStorage.setItem('uam.reader.'+setup.site,pref);say('Default reader saved.')}
  catch{say('Browser storage unavailable. Reader set for this tab.')}

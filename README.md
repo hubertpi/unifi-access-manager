@@ -11,7 +11,7 @@ Home Assistant app for employee onboarding, NFC badge replacement, termination a
 1. In Settings → Apps → App store, open the menu and choose Repositories.
 2. Add `https://github.com/hubertpi/unifi-access-manager`. Refresh the store.
 3. Open UniFi Access Manager and select Install. Home Assistant builds the image locally on amd64 or aarch64.
-4. Follow the [configuration guide](manager/DOCS.md). The first launch is read-only. Access requires an authorized Home Assistant user ID.
+4. Follow the [configuration guide](manager/DOCS.md). The first launch is read-only. Ingress uses authorized Home Assistant IDs. Standalone HTTPS uses workstation pairing and an Access Manager badge.
 
 ## Development
 

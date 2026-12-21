@@ -44,7 +44,8 @@ class Controller:
 
     def call(self, path, method='GET', body=None, *, envelope=False):
         cfg = self.config
-        require(method == 'GET' or cfg.get('read_only', True) is False, 'Read-only mode.')
+        scan = (method=='POST' and path==NFC+'sessions' and body==dict(device_id=(body or {}).get('device_id'),reset_ua_card=False)) or (method=='DELETE' and path.startswith(NFC+'sessions/'))
+        require(method == 'GET' or scan or cfg.get('read_only', True) is False, 'Read-only mode.')
         pin = cfg.get('certificate_sha256', '').replace(':', '').strip().lower()
         ctx = ssl.create_default_context()
         if pin:
@@ -145,7 +146,7 @@ class Manager:
 
     def roles(self):
         rows = [dict(id=k, name=n, count=len(m)) for k,(n,m) in self.groups().items()
-                if n.strip().casefold() not in ('contractor','visitor')]
+                if n.strip().casefold() not in ('contractor','visitor','access manager')]
         return sorted(rows, key=lambda x:(x['name'].casefold()=='corporate (off site)',
                                            -x['count'], x['name'].casefold()))
 

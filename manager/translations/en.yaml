@@ -13,7 +13,7 @@ configuration:
     description: For a self-signed console, enter its verified certificate fingerprint. Leave blank for standard TLS verification.
   operators:
     name: Authorized Home Assistant user IDs
-    description: Only these users may use the app. An empty list blocks access.
+    description: These users may use Home Assistant Ingress. An empty list blocks Ingress.
   reader_ids:
     name: Permitted reader IDs
     description: Leave empty to list all supported adopted readers.
