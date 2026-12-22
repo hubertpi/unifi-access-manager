@@ -1,3 +1,7 @@
+## 0.2.2
+
+- Install fontconfig for badge rendering. Check Contractor and Visitor previews on startup when artwork is installed and log the results without badge details.
+
 ## 0.2.1
 
 - Include Zebra printing in the add-on build. Employee printing needs only the existing background and printer configuration. The optional temporary badge upload contains only artwork and fonts with their license.

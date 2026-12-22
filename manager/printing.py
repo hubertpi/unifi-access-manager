@@ -114,10 +114,32 @@ class Printer:
         try:
             result = subprocess.run(JAVA+['-cp',str(ROOT),'Badge',kind,str(self.artwork if employee else self.assets)],
                                     input=('\n'.join(labels)+'\n').encode(),capture_output=True,timeout=12,check=True)
-        except (OSError,subprocess.SubprocessError):
-            raise Problem('Preview unavailable. Check the artwork, fonts and badge text.') from None
+        except (OSError,subprocess.SubprocessError) as exc:
+            # Log only the failure class. Java output can contain badge details.
+            reason = type(exc).__name__
+            if isinstance(exc,subprocess.CalledProcessError):
+                err = exc.stderr or b''
+                causes = re.findall(rb'(?:Caused by: |Exception in thread "main" )([a-zA-Z0-9_.$]+)',err)
+                reason = 'exit '+str(exc.returncode)
+                if b'fontconfig' in err.lower():
+                    reason += ' fontconfig'
+                elif causes:
+                    reason += ' '+causes[-1].decode('ascii')
+            print('Badge preview failed',kind,reason,flush=True)
+            raise Problem('Preview unavailable. Check the add-on log for the renderer error.') from None
         require(result.stdout.startswith(b'\x89PNG'),'Invalid print preview.')
         return result.stdout
+
+    def check_previews(self):
+        if self.package_error:
+            return
+        for kind in TEMP:
+            try:
+                self.render(kind,(kind.upper(),'#001'))
+            except Problem:
+                print('Preview self-test failed',kind,flush=True)
+            else:
+                print('Preview self-test passed',kind,flush=True)
 
     def expire(self):
         with self.lock:

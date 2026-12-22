@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -74,6 +75,17 @@ class TemporaryCards(unittest.TestCase):
         self.assertFalse(self.p.jobs)
         self.assertIsNone(printer_ip(''))
         self.assertIsNone(printer_ip('127.0.0.1'))
+
+    def test_preview_check(self):
+        self.p.package_error=''
+        failure=subprocess.CalledProcessError(1,'java',stderr=b'Fontconfig error private-A')
+        with patch('printing.subprocess.run',side_effect=[failure,subprocess.CompletedProcess([],0,b'\x89PNG')]) as run, patch('builtins.print') as log:
+            self.p.check_previews()
+        self.assertEqual(run.call_count,2)
+        self.assertIn('fontconfig',str(log.call_args_list))
+        self.assertIn('passed',str(log.call_args_list))
+        self.assertNotIn('private-A',str(log.call_args_list))
+        self.assertFalse(self.p.jobs)
 
     def proof(self):
         self.p.package_error=''
