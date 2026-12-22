@@ -1,3 +1,7 @@
+## 0.2.3
+
+- Include HarfBuzz for Java text rendering and verify all three badge layouts during the image build using synthetic artwork.
+
 ## 0.2.2
 
 - Install fontconfig for badge rendering. Check Contractor and Visitor previews on startup when artwork is installed and log the results without badge details.
