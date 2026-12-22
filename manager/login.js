@@ -2,6 +2,7 @@
 const el=id=>document.getElementById(id)
 const button=el('action'), code=el('code')
 let state={}, key=null
+const change=el('change')
 const reader=el("reader"),again=el("again")
 async function api(op,fields={}){
  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Access-Manager':'1'},body:JSON.stringify({op,...fields})})
@@ -12,27 +13,35 @@ async function api(op,fields={}){
 function render(next=state){
  state=next
  const stage=state.stage
- const scanning=stage==='login' && !!key
+ const switching=stage==='switch'
+ const scanning=!!key
  el('panel').classList.toggle('scanning',scanning)
  el('title').textContent=scanning?'Scan your badge':'Workstation locked'
  code.hidden=again.hidden=stage!=='verify'
- reader.hidden=stage!=='reader'
+ reader.hidden=scanning||(!switching&&stage!=='reader')
+ change.hidden=scanning||(!switching&&stage!=='login')
+ change.textContent=switching?'Back to sign in':'Change desk reader'
+ change.disabled=false
  button.hidden=false
  button.disabled=again.disabled=false
  const labels={
   request:['Request Setup Code','Set up this browser to use a desk reader.'],
   verify:['Verify Code','Enter the five-digit code from the add-on log for workstation '+state.ref+'. It expires in five minutes.'],
   reader:['Pair Workstation','Choose your desk reader. Pairing disconnects its previous browser.'],
+  switch:key?['Cancel','Scan your Access Manager badge on the new reader.']:['Scan badge and switch','Choose an unpaired reader. Your current reader stays saved until you sign in successfully.'],
   login:key?['Cancel','Hold your employee badge against the reader.']:['Sign in','Use your employee badge to sign in.']
  }
  const [label,hint]=labels[stage]
  button.textContent=label
  el('hint').textContent=hint
  if(stage==='verify')code.focus()
- if(stage==='reader'){
+ if(!scanning&&(stage==='reader'||switching)){
   reader.replaceChildren(new Option('Choose an online reader',''))
   for(const r of state.readers)reader.add(new Option(r.name+' · '+r.model,r.id))
-  if(!state.readers.length)el('hint').textContent='No online readers. Check the reader and reload.'
+  if(!state.readers.length){
+   el('hint').textContent=switching?'No other unpaired readers are online. Check the replacement and try again.':'No online readers. Check the reader and reload.'
+   if(switching){button.textContent='Refresh readers';reader.hidden=true}
+  }
  }
 }
 function error(e){el('message').textContent=e.message}
@@ -43,11 +52,17 @@ async function refresh(){
 refresh()
 code.onkeydown=e=>{if(e.key==='Enter')button.click()}
 again.onclick=()=>run('request')
+change.onclick=()=>run(state.stage==='switch'?'loginScreen':'choices')
 button.onclick=()=>run(state.stage)
 async function run(stage){
- button.disabled=again.disabled=true
+ button.disabled=again.disabled=change.disabled=true
  el('message').textContent=''
  try{
+  if(stage==='loginScreen')return render({stage:'login'})
+  if(stage==='choices'||(stage==='switch'&&!key&&!state.readers.length)){
+   const readers=await api('alternatives')
+   return render({stage:'switch',readers})
+  }
   if(stage==='request'){
    code.value=''
    return render(await api('issue'))
@@ -69,7 +84,8 @@ async function run(stage){
    await api('stop',{key:old})
    return render()
   }
-  const current=key=await api('signin')
+  if(stage==='switch'&&!reader.value)throw Error('Choose a replacement reader.')
+  const current=key=await api('signin',stage==='switch'?{replacement:reader.value}:{})
   render()
   while(key===current){
    await new Promise(resolve=>setTimeout(resolve,900))
@@ -80,5 +96,5 @@ async function run(stage){
    if(key!==current)return
    if(signedIn){location.replace('/');return}
   }
- }catch(e){key=null;render();error(e);await refresh()}
+ }catch(e){key=null;render();error(e);if(stage!=='switch')await refresh()}
 }

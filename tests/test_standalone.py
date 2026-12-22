@@ -67,6 +67,8 @@ class Direct(unittest.TestCase):
                     self.assertEqual(call('verify',code='00023')['stage'],'reader')
                     call('pair',reader='desk')
                     call('setup',401)
+                    self.assertEqual(call('alternatives'),[])
+                    call('signin',409,replacement='offline')
                     scan=call('signin')
                     self.assertTrue(call('check',key=scan))
                     call('stop',key=scan)

@@ -136,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413,{})
             payload=json.loads(self.rfile.read(size))
             op=payload.pop('op')
-            if op not in OPS and op not in ('setup','search','start','poll','cancel','commit','terminate','issue','verify','pair','paired','signin','stop','check','logout','reader'):
+            if op not in OPS and op not in ('setup','search','start','poll','cancel','commit','terminate','issue','verify','pair','paired','alternatives','signin','stop','check','logout','reader'):
                 raise Problem('Unknown action.')
             result=self.dispatch(op,payload)
             status,out=200,dict(data=result)
@@ -211,8 +211,10 @@ class Standalone(Handler):
             if op=='pair':
                 self.cookie('station',s.pair(device,data['reader']),31536000)
                 return True
+            if op=='alternatives':
+                return s.alternatives(device)
             if op=='signin':
-                return s.begin(device)
+                return s.begin(device,data.get('replacement'))
             if op=='stop':
                 if data.get('key') and s.pending.get(device)==data['key']:
                     s.cancel(device)

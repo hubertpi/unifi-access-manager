@@ -1,3 +1,7 @@
+## 0.2.4
+
+- Change desk reader from the lock screen on a paired browser. Sign in with an Access Manager badge on the replacement to save it. First-time setup still requires a code.
+
 ## 0.2.3
 
 - Include HarfBuzz for Java text rendering and verify all three badge layouts during the image build using synthetic artwork.

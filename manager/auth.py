@@ -110,15 +110,29 @@ class Stations:
             if device not in self.devices or key not in self.m.sessions:
                 self.cancel(device)
 
-    def begin(self, device):
+    def alternatives(self, device):
         require(device in self.devices, 'Pair this browser first.')
-        reader = self.devices[device]
-        self.reader(reader)
+        return [dict(id=r['id'],name=r['name'],model=r['model'])
+                for r in self.m.readers() if r['online'] is True
+                and r['id'] not in self.devices.values()]
+
+    def begin(self, device, replacement=None):
+        require(device in self.devices, 'Pair this browser first.')
         self.m.expire()
+        self.expire()
+        require(device not in self.pending, 'Sign-in already in progress.')
+        reader = self.devices[device]
+        if replacement is not None:
+            require(any(r['id']==replacement for r in self.alternatives(device)),
+                    'Choose an available replacement reader.')
+            reader = replacement
+        else:
+            require(any(r['id']==reader and r['online'] is True for r in self.m.readers()),
+                    'Your desk reader is offline or missing. Retry or choose Change desk reader.')
         require(all(j['reader']!=reader for j in self.m.sessions.values()), 'Reader busy. Try again shortly.')
         sid = self.m.api(NFC+'sessions','POST',dict(device_id=reader, reset_ua_card=False))['session_id']
         key = secrets.token_urlsafe(24)
-        self.m.sessions[key] = dict(actor=None, reader=reader, sid=sid, until=time.monotonic()+30)
+        self.m.sessions[key] = dict(actor=None, reader=reader, original=self.devices[device], sid=sid, until=time.monotonic()+30)
         self.pending[device] = key
         return key
 
@@ -147,6 +161,10 @@ class Stations:
             if not info.get('token'):
                 return None
             uid,_ = self.verify(info['token'])
+            require(self.devices.get(device)==job['original'], 'Reader changed. Sign in again.')
+            if job['reader'] != job['original']:
+                require(job['reader'] not in self.devices.values(), 'Reader already paired.')
+                self.bind(device,job['reader'])
         except Exception:
             self.cancel(device)
             raise

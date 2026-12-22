@@ -42,6 +42,35 @@ class Login(unittest.TestCase):
         self.s.verify_code(device,'00042')
         return digest(self.s.pair(device,'desk'))
 
+    def test_replace_missing_reader(self):
+        new=dict(id='replacement',name='New desk',model='UA-G3',online=True)
+        with patch.object(self.m,'readers',return_value=[new]):
+            self.assertRaises(Problem,self.s.begin,self.d)
+            self.assertRaises(Problem,self.s.alternatives,'unpaired')
+            self.assertRaises(Problem,self.s.begin,'unpaired','replacement')
+            self.assertRaises(Problem,self.s.begin,self.d,'offline')
+            self.assertEqual(self.s.alternatives(self.d)[0]['id'],'replacement')
+            self.s.begin(self.d,'replacement')
+            self.s.cancel(self.d)
+            self.assertEqual(self.s.devices[self.d],'desk')
+            self.reader.members['a'].clear()
+            self.assertRaises(Problem,self.s.poll,self.d,self.s.begin(self.d,'replacement'))
+            self.assertEqual(self.s.devices[self.d],'desk')
+            self.reader.members['a'].add('1')
+            key=self.s.begin(self.d,'replacement')
+            self.assertTrue(self.s.poll(self.d,key))
+            self.assertEqual(Stations(self.m,Path(self.tmp.name)).devices,{self.d:'replacement'})
+
+    def test_reserved_reader(self):
+        new=dict(id='replacement',name='New desk',model='UA-G3',online=True)
+        with patch.object(self.m,'readers',return_value=[new]):
+            key=self.s.begin(self.d,'replacement')
+            self.s.bind('other','replacement')
+            self.assertRaises(Problem,self.s.poll,self.d,key)
+            self.assertEqual(self.s.alternatives(self.d),[])
+            self.assertRaises(Problem,self.s.begin,self.d,'replacement')
+            self.assertEqual(self.s.devices[self.d],'desk')
+
     def test_bound_code(self):
         first=self.issue('first')
         with self.assertRaises(Problem):
