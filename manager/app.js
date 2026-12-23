@@ -57,6 +57,7 @@ function refresh(){
   if(width>limit)t.setAttribute('font-size',size*limit/width)
  }
  text('state',!setup?'Connecting to UniFi…':readonly()?'Read-only mode':available()?'Employee registration completes when a badge is assigned.':'Choose an online reader in Settings.')
+ $('testTemporary').disabled=!setup?.readers.some(r=>r.id===pref && r.online===true)
  $('scan').disabled=!available()
  $('save').disabled=!setup
  $('activate').disabled=!available()||!$('nextRole').value
@@ -212,20 +213,29 @@ $('cancel').onclick=stopScan
 $('tap').oncancel=e=>{e.preventDefault();if(!saving)stopScan()}
 $('confirmEnd').oncancel=e=>{if(saving)e.preventDefault()}
 async function start(fields,summary,label){
- if(!available()||job||saving)return
+ const testing=fields.action==='testTemporary'
+ if((testing?!setup?.readers.some(r=>r.id===pref && r.online===true):!available())||job||saving)return
+ $('commit').hidden=testing
+ text('cancel','Cancel')
  const current=job={kind:fields.kind}
- $('ukgScan').replaceChildren();text('task','Scan new badge');text('info',summary);text('commit',label)
+ $('ukgScan').replaceChildren();text('task',testing?'Test badge':'Scan new badge');text('info',summary);text('commit',label)
  text('warning','');text('ready','Starting reader…')
  $('commit').disabled=true;$('tap').showModal()
  try{
   current.id=await api('start',{...fields,reader:pref})
   if(job!==current)return release(current.id)
-  text('ready','Hold the new badge against the reader.')
+  text('ready',testing?'Hold the badge against the reader.':'Hold the new badge against the reader.')
   while(job===current){
    await new Promise(done=>setTimeout(done,900))
    if(job!==current)return
    const display=await api('poll',{job:current.id})
    if(job!==current)return
+   if(display && testing){
+    text('ready',display.testResult)
+    text('cancel','Close')
+    current.id=null
+    return
+   }
    if(display){
     current.scan=display
     text('ready','Badge scanned. Confirm within 90 seconds.')
@@ -313,7 +323,8 @@ async function previewPrint(id){
    text('stockState',(u.active?'Active':'Inactive')+' · '+(u.badges.length?badgeList(u):'No assigned card')+
     (!available()&&!readonly()?' · Choose an online desk reader in Settings.':''))
    $('stockReplace').hidden=false
-   $('stockReplace').disabled=!available()||!u.badges.length
+   text('stockReplace',u.badges.length?'Replace badge':'Activate badge')
+   $('stockReplace').disabled=!available()
   }
   const result=await api('proof',{kind:ticketKind,id})
   if(rev!==proofRevision)return
@@ -327,11 +338,14 @@ async function previewPrint(id){
   $('printOne').disabled=!!result.issue
  }catch(e){if(rev===proofRevision)text('printerState',e.message)}
 }
+$('testTemporary').onclick=()=>start({action:'testTemporary'},'Check the current UniFi assignment and status.','')
 $('contractorPrint').onclick=()=>openPrint('contractor')
 $('visitorPrint').onclick=()=>openPrint('visitor')
 $('stockReplace').onclick=()=>{
  if(!stockUser||printing||!available())return
- review(stockUser)
+ if(stockUser.badges.length)return review(stockUser)
+ const {id,rev,kind,name}=stockUser
+ start({id,rev,kind,action:'assignTemporary'},'Assign the scanned card to '+name+'.','Activate badge')
 }
 $('stock').onchange=()=>previewPrint($('stock').value)
 $('printClose').onclick=()=>ticket.close()
@@ -352,7 +366,7 @@ $('printOne').onclick=async()=>{
    if(status.done)return
   }
  }catch(e){report(e.message+' Check the printer before retrying.')}
- finally{printing=false;$('stock').disabled=false;$('stockReplace').disabled=!available()||!stockUser?.badges.length}
+ finally{printing=false;$('stock').disabled=false;$('stockReplace').disabled=!available()||!stockUser}
 }
 route()
 connect()

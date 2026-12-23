@@ -282,6 +282,26 @@ class Manager:
                 'Temporary badge status or number changed. Select it again.')
         return u
 
+    def test_temporary(self, token):
+        detail=self.api(NFC+'tokens/'+segment(token)) or {}
+        owner=detail.get('user_id') or (detail.get('user') or {}).get('id')
+        if not owner:
+            require(detail.get('token')==token and detail.get('status')!='assigned',
+                    'Could not verify this card in UniFi.')
+            return 'Unassigned card.'
+        require(detail.get('status')=='assigned' and detail.get('token')==token,
+                'Could not verify this assignment in UniFi.')
+        for kind in ('contractor','visitor'):
+            slot=next((row for row in self.stock(kind) if row['id']==owner),None)
+            if slot:
+                person=self.get(owner)
+                require(token in cards(person).values() and person['status'] in (ACTIVE,INACTIVE)
+                        and person.get('last_name','').strip()==slot['code'],
+                        'Badge changed. Scan again.')
+                state='Active' if person['status']==ACTIVE else 'Inactive'
+                return f"{kind.title()} {slot['code']} · {state}"
+        return 'This card is assigned outside the numbered Contractor and Visitor lists.'
+
     def check(self, d):
         u = self.get(d['id'])
         expected = INACTIVE if d['action']=='rehire' else ACTIVE
@@ -329,8 +349,8 @@ class Manager:
 
     def validate(self, d, fresh=False):
         action = d['action']
-        require(action in ('new','replace','rehire'), 'Unknown workflow.')
-        if action != 'replace':
+        require(action in ('new','replace','rehire','assignTemporary'), 'Unknown workflow.')
+        if action in ('new','rehire'):
             if fresh:
                 self.group_until = 0
             require(any(g['id']==d['role'] for g in self.roles()), 'Select an available role.')
@@ -345,13 +365,15 @@ class Manager:
                 elif name(u).casefold()==(d['first']+' '+d['last']).casefold():
                     raise Problem('Name already exists. Search for the employee or enter a unique number.')
             return
-        if action=='replace' and 'kind' in d:
-            u=self.temporary(d['kind'],d['id'])
+        if action=='assignTemporary' or (action=='replace' and 'kind' in d):
+            u=self.temporary(d.get('kind'),d['id'])
             require(snapshot(u)==d['rev'],'Temporary badge changed. Select it again.')
         else:
             u=self.check(d)
         if action=='replace':
             require(d['old'] in cards(u), 'Select the badge to replace.')
+        elif action=='assignTemporary':
+            require(not cards(u), 'This number already has a badge. Select it again.')
         else:
             require(not cards(u), 'Resolve remaining badges in UniFi before rehire.')
         return u
@@ -383,6 +405,9 @@ class Manager:
                 raise Problem('Employee rolled back. Check unassigned card inventory. '+str(e)) from None
             return 'Employee created with badge and role.'
         uid = u['id']
+        if action=='assignTemporary':
+            self.assign(uid,token)
+            return 'Badge assigned to '+d['kind'].title()+' '+u['last_name'].strip()+'.'
         if action=='replace':
             old = cards(u)[d['old']]
             require(token not in cards(u).values(), 'Scan a different badge.')
@@ -457,7 +482,9 @@ class Manager:
                          if role.strip().lower() in ('visitor','contractor') for uid in ids}
             return [public_user(u,self.ukg) for u in self.directory()
                     if u['id'] not in temporary and u.get('status')==status and (q in name(u).casefold() or q in number(u).casefold())][:30]
-        require(self.cfg.get('read_only',True) is False,'Read-only mode. Enable writes in app configuration.')
+        testing = (op=='start' and d.get('action')=='testTemporary') or (
+            op in ('poll','cancel') and self.sessions.get(d.get('job'),{}).get('data',{}).get('action')=='testTemporary')
+        require(testing or self.cfg.get('read_only',True) is False,'Read-only mode. Enable writes in app configuration.')
         self.expire()
         if op=='terminate':
             try:
@@ -465,7 +492,8 @@ class Manager:
             finally:
                 self.sync_employee(d.get('id'))
         if op=='start':
-            self.validate(d)
+            if not testing:
+                self.validate(d)
             reader=d['reader']
             require(any(r['id']==reader and r['online'] is True for r in self.readers()),
                     'Select an online workstation reader in Settings.')
@@ -487,6 +515,11 @@ class Manager:
                 if not info.get('token'):
                     return None
                 token = info['token']
+                if testing:
+                    try:
+                        return dict(testResult=self.test_temporary(token))
+                    finally:
+                        self.close(key)
                 try:
                     detail = self.api(NFC+'tokens/'+segment(token)) or {}
                 except Problem:

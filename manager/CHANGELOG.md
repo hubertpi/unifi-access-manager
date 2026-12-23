@@ -1,3 +1,9 @@
+## 0.2.6
+
+- Test a physical card at the selected reader and show its live numbered temporary badge assignment and active/inactive status.
+
+- Offer Activate badge for numbered Contractor and Visitor records with no assigned card. Existing cards use Replace badge. Assignment preserves the current access status.
+
 ## 0.2.5
 
 - Show live Zebra alarms and job numbers on the print screen. Continue monitoring while a ribbon or card jam is cleared.

@@ -50,6 +50,42 @@ class TemporaryCards(unittest.TestCase):
         self.assertEqual(self.api.people['1']['status'],ACTIVE)
         self.assertEqual(self.api.inventory,{'private-1'})
 
+    def test_badge_scan_reports_live_status_read_only(self):
+        self.m.cfg['read_only']=True
+        for kind,group,state,label in [('contractor','x',INACTIVE,'Inactive'),('visitor','visitor',ACTIVE,'Active')]:
+            self.api.members[group].add('1')
+            self.api.people['1']['status']=state
+            key=self.api_call('start',action='testTemporary',reader='desk')
+            original=self.m.api
+            def api(path,*args,**kwargs):
+                if path.startswith(NFC+'sessions/') and not args:
+                    return dict(token='private-A')
+                if path==NFC+'tokens/private-A':
+                    return dict(token='private-A',user_id='1',status='assigned')
+                return original(path,*args,**kwargs)
+            with patch.object(self.m,'api',side_effect=api):
+                self.assertEqual(self.api_call('poll',job=key)['testResult'],kind.title()+' #001 · '+label)
+            self.assertNotIn(key,self.m.sessions)
+            self.assertRaises(Problem,self.api_call,'commit',job=key)
+            self.api.members[group].remove('1')
+
+    def test_first_card_for_temporary_number(self):
+        self.api.people['1']['nfc_cards']=[]
+        for kind,group,status in [('contractor','x',INACTIVE),('visitor','visitor',ACTIVE)]:
+            with self.subTest(kind=kind):
+                self.api.people['1'].update(nfc_cards=[],status=status)
+                self.api.members[group].add('1')
+                info=self.api_call('stockInfo',kind=kind,id='1')
+                fields=dict(action='assignTemporary',id='1',kind=kind,rev=info['rev'],reader='desk')
+                key=self.api_call('start',**fields)
+                self.api_call('poll',job=key)
+                self.api_call('commit',job=key)
+                updated=self.api_call('stockInfo',kind=kind,id='1')
+                self.assertTrue(updated['badges'])
+                self.assertEqual(updated['active'],status==ACTIVE)
+                self.assertRaises(Problem,self.api_call,'start',**dict(fields,rev=updated['rev']))
+                self.api.members[group].remove('1')
+
     def test_role_changed(self):
         key=self.scan()
         self.api.members['x'].clear()
