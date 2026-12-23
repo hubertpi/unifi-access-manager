@@ -145,7 +145,7 @@ class Printer:
         with self.lock:
             for entries in (self.proofs,self.jobs):
                 for key,entry in list(entries.items()):
-                    if time.monotonic()>=entry['end']:
+                    if time.monotonic()>=entry['end'] and entry.get('done',True):
                         del entries[key]
 
     def request(self,actor,op,d):
@@ -179,23 +179,58 @@ class Printer:
         return dict(job=key)
 
     def send(self,key,png):
-        message='Print status unknown. Check the printer before retrying.'
+        message='Cannot start printing. Check the printer connection.'
+        job_id=None
+        alarm=None
         try:
-            proc = subprocess.run(JAVA+['-cp',str(ROOT)+':'+str(ROOT/'lib'/'*'),'Zebra',self.ip],
-                                  input=png,capture_output=True,timeout=105)
-            lines=proc.stdout.decode(errors='replace').splitlines()
-            if 'PRINTED' in lines:
-                message='Badge printed.'
-            elif 'WRONG_MODEL' in lines:
-                message='The device is not a ZC100. No card sent.'
-            elif 'SENDING' not in lines:
-                message='Cannot start printing. Check the printer IP, ribbon and connection.'
-            elif any(line.startswith('STOPPED ') for line in lines):
-                message='Print stopped. Check the printer before retrying.'
+            command=JAVA+['-cp',str(ROOT)+':'+str(ROOT/'lib'/'*'),'Zebra',self.ip]
+            with tempfile.TemporaryFile() as image:
+                image.write(png)
+                image.seek(0)
+                with subprocess.Popen(command,stdin=image,stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL,text=True,errors='replace') as proc:
+                    deadline=threading.Timer(780,proc.kill)
+                    deadline.start()
+                    try:
+                        for line in proc.stdout:
+                            event, _, detail=line.strip().partition(' ')
+                            if event=='WRONG_MODEL':
+                                message='The device is not a ZC100. No card sent.'
+                            elif event=='SENDING':
+                                message='Print status unknown. Check the printer before retrying.'
+                            elif event=='ACCEPTED' and detail.isdigit():
+                                job_id=detail
+                                message=f'Job #{job_id} accepted by the printer.'
+                            elif event=='ALARM' and job_id:
+                                alarm=detail
+                                message=f'Job #{job_id} · Zebra alarm {alarm}. Check the printer before resending.'
+                            elif event=='STATE' and job_id:
+                                alarm=None
+                                message=f'Job #{job_id} · {detail.replace("_"," ")}'
+                            elif event=='PRINTED':
+                                message='Badge printed.'
+                                break
+                            elif event=='STOPPED':
+                                message=f'Job #{job_id} stopped.'+(f' Zebra alarm {alarm}.' if alarm else '')
+                                break
+                            else:
+                                continue
+                            with self.lock:
+                                self.jobs[key].update(message=message,end=time.monotonic()+900)
+                        else:
+                            if job_id:
+                                message=f'Lost confirmation for job #{job_id}.'+(f' Last Zebra alarm {alarm}.' if alarm else '')+' Check the printer before resending.'
+                    finally:
+                        try:
+                            proc.wait(timeout=8)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                        deadline.cancel()
         except (OSError,subprocess.SubprocessError):
             pass
         finally:
             with self.lock:
                 self.busy=False
                 if key in self.jobs:
-                    self.jobs[key].update(done=True,message=message)
+                    self.jobs[key].update(done=True,message=message,end=time.monotonic()+300)

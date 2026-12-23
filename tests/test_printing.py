@@ -106,8 +106,18 @@ class TemporaryCards(unittest.TestCase):
             job=self.api_call('print',key=key,confirm=True)['job']
             thread.return_value.start.assert_called_once()
         self.assertRaises(Problem,self.m.request,'other','printStatus',dict(job=job))
-        with patch('printing.subprocess.run') as run:
-            run.return_value.stdout=b'SENDING\nACCEPTED 1\nPRINTED\n'
+        def messages():
+            yield 'SENDING'
+            yield 'ACCEPTED 1'
+            yield 'ALARM 7038 Engine: Print entrance card jam'
+            status=self.api_call('printStatus',job=job)
+            self.assertFalse(status['done'])
+            self.assertIn('7038 Engine: Print entrance card jam',status['message'])
+            yield 'STATE printing / parsed'
+            self.assertNotIn('7038',self.api_call('printStatus',job=job)['message'])
+            yield 'PRINTED'
+        with patch('printing.subprocess.Popen') as popen:
+            popen.return_value.__enter__.return_value.stdout=messages()
             self.p.send(job,b'image')
         self.assertEqual(self.api_call('printStatus',job=job)['message'],'Badge printed.')
         self.assertRaises(Problem,self.api_call,'print',key=key,confirm=True)

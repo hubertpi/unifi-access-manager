@@ -345,13 +345,12 @@ $('printOne').onclick=async()=>{
  report('Sending one card…')
  try{
   const result=await api('print',{key,confirm:true})
-  for(let i=0;i<65;i++){
+  while(true){
    await new Promise(resolve=>setTimeout(resolve,1800))
    const status=await api('printStatus',{job:result.job})
    report(status.message)
    if(status.done)return
   }
-  report('Status unknown. Check the printer before retrying.')
  }catch(e){report(e.message+' Check the printer before retrying.')}
  finally{printing=false;$('stock').disabled=false;$('stockReplace').disabled=!available()||!stockUser?.badges.length}
 }

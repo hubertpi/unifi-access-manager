@@ -72,12 +72,22 @@ public final class Zebra {
             System.out.println("SENDING");
             int id=device.print(1,panels);
             System.out.println("ACCEPTED "+id);
-            for(int i=0;i<100;i++){
-                Thread.sleep(750);
+            for(int i=0;i<480;i++){
+                Thread.sleep(1500);
                 var status=device.getJobStatus(id);
                 if("done_ok".equals(status.printStatus)){System.out.println("PRINTED");return;}
+                var state=device.getPrinterStatus();
+                var alarm=state.errorInfo;
+                if(alarm==null || alarm.value==0)alarm=state.alarmInfo;
+                if((alarm==null || alarm.value==0) && status.errorInfo!=null)alarm=status.errorInfo;
+                if(alarm!=null && alarm.value!=0){
+                    String detail=String.valueOf(alarm.description).replaceAll("[\\r\\n]+"," ");
+                    System.out.println("ALARM "+alarm.value+" "+detail);
+                }else{
+                    System.out.println("STATE "+state.status+" / "+status.printStatus);
+                }
                 if("done_error".equals(status.printStatus)||status.printStatus.contains("cancel")){
-                    System.out.println("STOPPED "+status.errorInfo.value);return;
+                    System.out.println("STOPPED");return;
                 }
             }
         } finally {
