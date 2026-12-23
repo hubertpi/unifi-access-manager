@@ -1,3 +1,7 @@
+## 0.2.7
+
+- Move Test badge to Settings. Show the assigned record name and active status for employee and temporary cards, plus the scanned card’s UKG number when available.
+
 ## 0.2.6
 
 - Test a physical card at the selected reader and show its live numbered temporary badge assignment and active/inactive status.

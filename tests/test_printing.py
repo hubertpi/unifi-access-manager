@@ -54,8 +54,8 @@ class TemporaryCards(unittest.TestCase):
         self.m.cfg['read_only']=True
         for kind,group,state,label in [('contractor','x',INACTIVE,'Inactive'),('visitor','visitor',ACTIVE,'Active')]:
             self.api.members[group].add('1')
-            self.api.people['1']['status']=state
-            key=self.api_call('start',action='testTemporary',reader='desk')
+            self.api.people['1'].update(full_name=kind.title()+' #001',status=state)
+            key=self.api_call('start',action='testBadge',reader='desk')
             original=self.m.api
             def api(path,*args,**kwargs):
                 if path.startswith(NFC+'sessions/') and not args:
@@ -68,6 +68,23 @@ class TemporaryCards(unittest.TestCase):
             self.assertNotIn(key,self.m.sessions)
             self.assertRaises(Problem,self.api_call,'commit',job=key)
             self.api.members[group].remove('1')
+
+    def test_employee_badge_reports_owner_and_scanned_ukg(self):
+        self.api.people['1'].update(full_name='Alex Morgan',status=ACTIVE)
+        with patch.object(self.m,'api',wraps=self.m.api) as api:
+            original=api._mock_wraps
+            def read(path,*args,**kwargs):
+                if path==NFC+'tokens/private-A':
+                    return dict(token='private-A',user_id='1',status='assigned')
+                return original(path,*args,**kwargs)
+            api.side_effect=read
+            result=self.m.test_badge('private-A','01:02:03:04')
+            self.assertEqual(result,dict(testResult='Alex Morgan · Active',ukg='67305985'))
+            self.assertIsNone(self.m.test_badge('private-A','01020304050607')['ukg'])
+
+    def test_unassigned_badge_has_no_owner_status(self):
+        with patch.object(self.m,'api',return_value=dict(token='unused',status='unassigned')):
+            self.assertEqual(self.m.test_badge('unused','01000000'),dict(testResult='Unassigned card.',ukg='1'))
 
     def test_first_card_for_temporary_number(self):
         self.api.people['1']['nfc_cards']=[]

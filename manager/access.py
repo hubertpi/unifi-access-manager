@@ -282,25 +282,20 @@ class Manager:
                 'Temporary badge status or number changed. Select it again.')
         return u
 
-    def test_temporary(self, token):
+    def test_badge(self, token, scanned_uid=None):
         detail=self.api(NFC+'tokens/'+segment(token)) or {}
+        require(detail.get('token')==token, 'Could not verify this card in UniFi.')
+        uid=detail.get('nfc_id') or scanned_uid
+        ukg=ukg_number(uid) if uid else self.ukg.get(token)
         owner=detail.get('user_id') or (detail.get('user') or {}).get('id')
         if not owner:
-            require(detail.get('token')==token and detail.get('status')!='assigned',
-                    'Could not verify this card in UniFi.')
-            return 'Unassigned card.'
-        require(detail.get('status')=='assigned' and detail.get('token')==token,
-                'Could not verify this assignment in UniFi.')
-        for kind in ('contractor','visitor'):
-            slot=next((row for row in self.stock(kind) if row['id']==owner),None)
-            if slot:
-                person=self.get(owner)
-                require(token in cards(person).values() and person['status'] in (ACTIVE,INACTIVE)
-                        and person.get('last_name','').strip()==slot['code'],
-                        'Badge changed. Scan again.')
-                state='Active' if person['status']==ACTIVE else 'Inactive'
-                return f"{kind.title()} {slot['code']} · {state}"
-        return 'This card is assigned outside the numbered Contractor and Visitor lists.'
+            require(detail.get('status')!='assigned', 'Could not verify this assignment in UniFi.')
+            return dict(testResult='Unassigned card.',ukg=ukg)
+        require(detail.get('status')=='assigned','Could not verify this assignment in UniFi.')
+        person=self.get(owner)
+        require(token in cards(person).values(),'Badge assignment changed. Scan again.')
+        state={ACTIVE:'Active', INACTIVE:'Inactive'}.get(person.get('status'),'Status unknown')
+        return dict(testResult=(name(person) or 'Unnamed record')+' · '+state,ukg=ukg)
 
     def check(self, d):
         u = self.get(d['id'])
@@ -482,8 +477,8 @@ class Manager:
                          if role.strip().lower() in ('visitor','contractor') for uid in ids}
             return [public_user(u,self.ukg) for u in self.directory()
                     if u['id'] not in temporary and u.get('status')==status and (q in name(u).casefold() or q in number(u).casefold())][:30]
-        testing = (op=='start' and d.get('action')=='testTemporary') or (
-            op in ('poll','cancel') and self.sessions.get(d.get('job'),{}).get('data',{}).get('action')=='testTemporary')
+        testing = (op=='start' and d.get('action')=='testBadge') or (
+            op in ('poll','cancel') and self.sessions.get(d.get('job'),{}).get('data',{}).get('action')=='testBadge')
         require(testing or self.cfg.get('read_only',True) is False,'Read-only mode. Enable writes in app configuration.')
         self.expire()
         if op=='terminate':
@@ -517,7 +512,7 @@ class Manager:
                 token = info['token']
                 if testing:
                     try:
-                        return dict(testResult=self.test_temporary(token))
+                        return self.test_badge(token,info.get('nfc_id'))
                     finally:
                         self.close(key)
                 try:

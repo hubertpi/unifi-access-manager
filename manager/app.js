@@ -57,7 +57,7 @@ function refresh(){
   if(width>limit)t.setAttribute('font-size',size*limit/width)
  }
  text('state',!setup?'Connecting to UniFi…':readonly()?'Read-only mode':available()?'Employee registration completes when a badge is assigned.':'Choose an online reader in Settings.')
- $('testTemporary').disabled=!setup?.readers.some(r=>r.id===pref && r.online===true)
+ $('testBadge').disabled=!setup?.readers.some(r=>r.id===pref && r.online===true)
  $('scan').disabled=!available()
  $('save').disabled=!setup
  $('activate').disabled=!available()||!$('nextRole').value
@@ -213,7 +213,7 @@ $('cancel').onclick=stopScan
 $('tap').oncancel=e=>{e.preventDefault();if(!saving)stopScan()}
 $('confirmEnd').oncancel=e=>{if(saving)e.preventDefault()}
 async function start(fields,summary,label){
- const testing=fields.action==='testTemporary'
+ const testing=fields.action==='testBadge'
  if((testing?!setup?.readers.some(r=>r.id===pref && r.online===true):!available())||job||saving)return
  $('commit').hidden=testing
  text('cancel','Cancel')
@@ -232,6 +232,7 @@ async function start(fields,summary,label){
    if(job!==current)return
    if(display && testing){
     text('ready',display.testResult)
+    if(display.ukg)showUKG($('ukgScan'),display)
     text('cancel','Close')
     current.id=null
     return
@@ -338,7 +339,7 @@ async function previewPrint(id){
   $('printOne').disabled=!!result.issue
  }catch(e){if(rev===proofRevision)text('printerState',e.message)}
 }
-$('testTemporary').onclick=()=>start({action:'testTemporary'},'Check the current UniFi assignment and status.','')
+$('testBadge').onclick=()=>start({action:'testBadge'},'Scan any UniFi badge to check its owner and status.','')
 $('contractorPrint').onclick=()=>openPrint('contractor')
 $('visitorPrint').onclick=()=>openPrint('visitor')
 $('stockReplace').onclick=()=>{

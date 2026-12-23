@@ -43,8 +43,9 @@
 <section id="people" hidden><input id="search" type="search" autocomplete="off" placeholder="Search by name or employee number" aria-label="Search employees"><small id="match" role="status"></small><div id="list"></div></section>
 <dialog id="confirmEnd" aria-labelledby="endTitle"><h2 id="endTitle">Confirm employee termination</h2><strong id="who"></strong><p id="impact"></p><small>This deletes NFC credentials from UniFi.</small><div class="actions"><button id="keep" autofocus>Cancel</button><button class="danger" id="end">Confirm termination</button></div></dialog>
 <div id="prefs" hidden><section><h2>Workstation</h2><p class="note">UniFi Access Manager v__VERSION__</p><label>Default desk reader<select id="default"></select></label><p class="note" style="margin-top:10px">Saved in this browser on this device. Only select a dedicated desk reader.</p><div class="actions"><button id="cancelPrefs">Cancel</button><button id="save" class="primary">Save default</button></div></section>
+<section><button id="testBadge" class="row" style="width:100%">Test badge<span aria-hidden="true">→</span></button></section>
 <section><h2>Temporary badges</h2><p class="note">Print or replace a numbered badge. Replacement keeps the current access status.</p>
-<div class="stockButtons"><button id="contractorPrint">Contractor</button><button id="visitorPrint">Visitor</button></div><button id="testTemporary">Test badge</button></section>
+<div class="stockButtons"><button id="contractorPrint">Contractor</button><button id="visitorPrint">Visitor</button></div></section>
 <section><h2>Employee tools</h2><button id="rehireLink" class="row" style="width:100%">Employee Rehire<span aria-hidden="true">→</span></button></section></div>
 <dialog id="returning" aria-labelledby="returnName"><h2 id="returnName"></h2><p id="former"></p>
 <label>Role<select id="nextRole"></select></label>
